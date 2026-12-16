@@ -1,0 +1,32 @@
+{
+  "generated_at": "2026-12-16T20:15:18.707Z",
+  "source": "OpenStreetMap contributors (ODbL) via Overpass API",
+  "regions": [
+    {
+      "name": "ie-wide",
+      "file": "ie-wide.json",
+      "bbox": [
+        33.6507,
+        -117.9926,
+        34.5493,
+        -116.9074
+      ],
+      "wide": true,
+      "count": 7568,
+      "from": "maps.mail.ru"
+    },
+    {
+      "name": "ie-core",
+      "file": "ie-core.json",
+      "bbox": [
+        33.8681,
+        -117.73,
+        34.3319,
+        -117.17
+      ],
+      "wide": false,
+      "count": 9111,
+      "from": "maps.mail.ru"
+    }
+  ]
+}
