@@ -95,7 +95,7 @@ async function cached<T>(key: string, ttlMs: number, loader: () => Promise<[T, s
 }
 
 // ------------------------------------------------------------------ OpenStreetMap / Overpass
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter']
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter']
 const FOOD = new Set(['restaurant', 'fast_food', 'cafe', 'food_court', 'ice_cream'])
 
 /** Wide areas (city comparison) use a lighter query so the free server doesn't time out. */
@@ -153,6 +153,22 @@ export function normalizeOverpass(raw: { elements?: { type: string; id: number; 
   return out
 }
 
+interface SnapIndex { generated_at: string; regions: { name: string; file: string; bbox: number[]; wide: boolean; count: number }[] }
+let snapIndex: Promise<SnapIndex | null> | null = null
+async function fromSnapshot(bbox: number[]): Promise<{ pois: Poi[]; at: number; source: string } | null> {
+  const base = (import.meta.env.BASE_URL ?? '/')
+  snapIndex ??= fetch(`${base}data/index.json`, { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).catch(() => null)
+  const idx = await snapIndex
+  if (!idx) return null
+  const at = Date.parse(idx.generated_at)
+  if (!(Date.now() - at < 3 * 864e5)) return null // older than 3 days: prefer live data
+  const wide = isWide(bbox)
+  const region = idx.regions.filter((r) => contains(r.bbox, bbox) && (wide || !r.wide)).sort((a, b) => (a.bbox[2] - a.bbox[0]) - (b.bbox[2] - b.bbox[0]))[0]
+  if (!region) return null
+  const pois = (await (await fetch(`${base}data/${region.file}`)).json()) as Poi[]
+  return { pois, at, source: `OpenStreetMap (nightly snapshot ${idx.generated_at.slice(0, 10)})` }
+}
+
 export async function getPois(bbox: number[]): Promise<Got<Poi[]>> {
   const filt = (ps: Poi[]) => ps.filter((p) => p.lat >= bbox[0] && p.lat <= bbox[2] && p.lon >= bbox[1] && p.lon <= bbox[3])
   const entries = await cacheIndex('overpass2')
@@ -161,20 +177,35 @@ export async function getPois(bbox: number[]): Promise<Got<Poi[]>> {
   const fresh = reuse(false)
   if (fresh) return { data: filt(fresh.e.data as Poi[]), fetchedAt: fresh.e.fetchedAt, stale: false, source: fresh.e.source, error: null }
   const errors: string[] = []
-  for (const url of OVERPASS) {
-    try {
-      await bumpUsage('overpass', 60)
-      const r = await http(url, { method: 'POST', body: new URLSearchParams({ data: overpassQuery(bbox) }) }, 130000)
-      const pois = normalizeOverpass(await r.json())
-      const key = `overpass2:${bbox.join(',')}`
-      const src = `OpenStreetMap via ${new URL(url).host}${wide ? ' (restaurants only)' : ''}`
-      await cachePut(key, src, pois, 24 * 3600e3, bbox)
+  const key = `overpass2:${bbox.join(',')}`
+  // 1) Nightly snapshot published with the app (same site: instant, never "server busy").
+  try {
+    const snap = await fromSnapshot(bbox)
+    if (snap) {
+      await cachePut(key, snap.source, snap.pois, 24 * 3600e3, bbox)
       await cacheIndexAdd('overpass2', key)
-      return { data: pois, fetchedAt: Date.now(), stale: false, source: src, error: null }
-    } catch (e) {
-      errors.push((e as Error).message)
-      if ((e as Error).message.includes('cap')) break
+      return { data: filt(snap.pois), fetchedAt: snap.at, stale: false, source: snap.source, error: null }
     }
+  } catch { /* no snapshot for this area */ }
+  // 2) Live Overpass, retrying busy servers with backoff (as Overpass asks).
+  for (let round = 0; round < 3; round++) {
+    for (const url of OVERPASS) {
+      try {
+        await bumpUsage('overpass', 60)
+        const r = await http(url, { method: 'POST', body: new URLSearchParams({ data: overpassQuery(bbox) }) }, 130000)
+        const text = await r.text()
+        if (!text.trimStart().startsWith('{')) throw new SourceError(`${new URL(url).host} busy`)
+        const pois = normalizeOverpass(JSON.parse(text))
+        const src = `OpenStreetMap via ${new URL(url).host}${wide ? ' (restaurants only)' : ''}`
+        await cachePut(key, src, pois, 24 * 3600e3, bbox)
+        await cacheIndexAdd('overpass2', key)
+        return { data: pois, fetchedAt: Date.now(), stale: false, source: src, error: null }
+      } catch (e) {
+        errors.push((e as Error).message)
+        if ((e as Error).message.includes('cap')) { round = 9; break }
+      }
+    }
+    if (round < 2) await new Promise((r) => setTimeout(r, round === 0 ? 4000 : 12000))
   }
   const stale = reuse(true)
   if (stale) return { data: filt(stale.e.data as Poi[]), fetchedAt: stale.e.fetchedAt, stale: true, source: stale.e.source, error: errors.join('; ') }
