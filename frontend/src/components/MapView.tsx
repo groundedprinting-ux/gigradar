@@ -89,7 +89,7 @@ export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focu
       m.addLayer({ id: 'gr-heat', type: 'circle', source: 'gr-cells', filter: ['!=', ['get', 'gray'], true], layout: { 'circle-sort-key': ['get', 's'] }, paint: {
         'circle-color': ['step', ['get', 's'], '#22c55e', 40, '#eab308', 60, '#f97316', 75, '#ef4444'],
         'circle-radius': 20, 'circle-blur': 0.85,
-        'circle-opacity': ['interpolate', ['linear'], ['get', 's'], 20, 0.18, 50, 0.32, 75, 0.48, 100, 0.6],
+        'circle-opacity': ['interpolate', ['linear'], ['zoom'], 13, ['interpolate', ['linear'], ['get', 's'], 20, 0.18, 50, 0.32, 75, 0.48, 100, 0.6], 16, ['interpolate', ['linear'], ['get', 's'], 20, 0.07, 50, 0.12, 75, 0.18, 100, 0.24]],
         'circle-pitch-alignment': 'map',
       } })
       m.addLayer({ id: 'gr-gray', type: 'circle', source: 'gr-cells', filter: ['==', ['get', 'gray'], true], paint: { 'circle-radius': 14, 'circle-color': '#6b7280', 'circle-opacity': 0.18, 'circle-blur': 0.85 } })
