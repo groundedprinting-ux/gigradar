@@ -30,12 +30,15 @@ def build_query(bbox: tuple) -> str:
   nwr["industrial"~"^(warehouse|distribution)$"];
   nwr["office"]["name"];
   nwr["amenity"="parking"]["access"!~"^(private|no|customers_only)$"];
+  node["place"~"^(city|town)$"];
 );
 out tags center qt;"""
 
 
 def classify(tags: dict) -> str | None:
     a = tags.get("amenity")
+    if tags.get("place") in {"city", "town"}:
+        return "place"
     if a in FOOD:
         return "food"
     if a == "parking":
@@ -55,7 +58,7 @@ def classify(tags: dict) -> str | None:
     return None
 
 
-KEEP = ("name", "brand", "cuisine", "amenity", "opening_hours", "shop", "addr:street", "addr:housenumber",
+KEEP = ("name", "population", "place", "brand", "cuisine", "amenity", "opening_hours", "shop", "addr:street", "addr:housenumber",
         "addr:city", "takeaway", "delivery", "drive_through", "capacity")
 
 
@@ -81,7 +84,7 @@ def normalize(raw: dict) -> list[dict]:
 
 def _reuse_cached(bbox: tuple, allow_stale: bool) -> net.Cached | None:
     now = time.time()
-    rows = db.query("SELECT * FROM http_cache WHERE source LIKE 'overpass%' ORDER BY fetched_at DESC")
+    rows = db.query("SELECT * FROM http_cache WHERE key LIKE 'overpass2:%' ORDER BY fetched_at DESC")
     for r in rows:
         if not r["bbox"]:
             continue
@@ -105,7 +108,7 @@ async def get_pois(bbox: tuple) -> net.Cached:
             r = await net.fetch("POST", url, data={"data": q}, retries=1)
             pois = normalize(r.json())
             source = f"overpass ({url.split('/')[2]})"
-            net.cache_put(f"overpass:{bbox}", source, pois, TTL, bbox)
+            net.cache_put(f"overpass2:{bbox}", source, pois, TTL, bbox)
             return net.Cached(pois, time.time(), False, source)
         except net.QuotaExceeded as e:
             errors.append(str(e))

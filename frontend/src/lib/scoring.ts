@@ -184,15 +184,15 @@ export class AreaModel {
     const openCache = new Map<string, boolean | null>()
     const openOf = (p: Poi) => { if (!openCache.has(p.id)) openCache.set(p.id, isOpen(p, at)); return openCache.get(p.id)! }
     const openStats = cells.map((c) => {
-      let known = 0, open = 0, total = 0, openN = 0, knownN = 0
+      let known = 0, open = 0, total = 0, openN = 0, knownN = 0, chainN = 0
       for (const f of c.food) {
         const w = 1 - f.km / RESTAURANT_KM
         total += w
         const o = openOf(f.item)
-        if (o !== null) { known += w; knownN++ }
+        if (o !== null) { known += w; knownN++; if (f.item.hours_inferred) chainN++ }
         if (o) { open += w; openN++ }
       }
-      return { known, open, total, openN, knownN }
+      return { known, open, total, openN, knownN, chainN }
     })
     const p95Open = Math.max(1e-6, percentile(openStats.filter((o) => o.total && o.known / o.total >= 0.25).map((o) => o.open), 95))
 
@@ -210,23 +210,23 @@ export class AreaModel {
       const factors: Factor[] = [
         { key: 'restaurant_density', label: FACTOR_LABEL.restaurant_density, weight: weights.restaurant_density,
           score: poisOk ? clamp((100 * Math.log1p(c.densityRaw)) / Math.log1p(p95Density)) : null,
-          note: `${c.food.length} restaurants within ${(RESTAURANT_KM / KM_PER_MI).toFixed(1)} mi`, source: st.pois?.source ?? 'OSM' },
+          note: `${c.food.length} restaurants within ${(RESTAURANT_KM / KM_PER_MI).toFixed(1)} mi`, source: 'Real · OpenStreetMap' },
         { key: 'time_of_day', label: FACTOR_LABEL.time_of_day, weight: weights.time_of_day, score: Math.round(ti.value * 100), note: timeNote,
-          source: ti.personalShare ? 'heuristic + your history' : 'heuristic' },
+          source: ti.personalShare ? `Your history ${Math.round(ti.personalShare * 100)}% + estimate` : 'Estimate · typical meal times' },
         { key: 'open_restaurants', label: FACTOR_LABEL.open_restaurants, weight: weights.open_restaurants,
           score: !poisOk ? null : os.total === 0 ? 0 : coverage < 0.25 ? null : clamp((100 * Math.log1p(os.open)) / Math.log1p(p95Open)),
           note: os.total === 0 ? 'No restaurants nearby' : coverage < 0.25 ? `Hours known for only ${os.knownN} of ${c.food.length} — not used`
-            : `${os.openN} of ${os.knownN} with known hours open now`, source: 'OSM opening_hours' },
+            : `${os.openN} of ${os.knownN} with known hours open now${os.chainN ? ` (${os.chainN} use their chain's hours)` : ''}`, source: 'Real · posted hours' },
         { key: 'population', label: FACTOR_LABEL.population, weight: weights.population,
           score: st.tracts?.ok && this.area.tracts.length ? clamp((100 * c.popRaw) / p95Pop) : null,
           note: st.tracts?.ok ? `~${Math.round(c.popRaw / 1000)}k residents (distance-weighted) within ${(POP_KM / KM_PER_MI).toFixed(1)} mi` : 'Census data unavailable',
-          source: '2020 Census' },
-        { key: 'weather', label: FACTOR_LABEL.weather, weight: weights.weather, score: wx.score, note: wx.note, source: st.weather?.source ?? 'weather' },
-        { key: 'events', label: FACTOR_LABEL.events, weight: weights.events, score: ev.score, note: ev.note, source: 'holiday rules + your events' },
+          source: 'Real · 2020 Census' },
+        { key: 'weather', label: FACTOR_LABEL.weather, weight: weights.weather, score: wx.score, note: wx.note, source: 'Real forecast · effect estimated' },
+        { key: 'events', label: FACTOR_LABEL.events, weight: weights.events, score: ev.score, note: ev.note, source: 'Real calendar · effect estimated' },
         { key: 'history', label: FACTOR_LABEL.history, weight: weights.history,
           score: c.hist.ratio != null ? clamp(50 + 50 * (c.hist.ratio - 1)) : null,
           note: c.hist.ratio != null ? `${c.hist.n} of your pickups here avg $${c.hist.avg!.toFixed(2)} (${c.hist.ratio >= 1 ? '+' : ''}${Math.round((c.hist.ratio - 1) * 100)}% vs your norm)`
-            : `${c.hist.n} of your pickups nearby (need ${MIN_HISTORY})`, source: 'your history' },
+            : `${c.hist.n} of your pickups nearby (need ${MIN_HISTORY})`, source: 'Real · your deliveries' },
       ]
       const { score, availableShare } = combine(factors)
       let q = 1

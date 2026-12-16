@@ -1,4 +1,4 @@
-export type Kind = 'food' | 'parking' | 'education' | 'hospital' | 'shopping' | 'grocery' | 'warehouse' | 'office'
+export type Kind = 'food' | 'parking' | 'education' | 'hospital' | 'shopping' | 'grocery' | 'warehouse' | 'office' | 'place'
 
 export interface Poi {
   id: string
@@ -15,6 +15,10 @@ export interface Poi {
   addr_housenumber?: string
   addr_city?: string
   capacity?: string
+  place?: string
+  population?: string
+  /** opening_hours copied from other locations of the same chain (not posted for this one) */
+  hours_inferred?: boolean
 }
 
 export interface Tract { geoid: string; lat: number; lon: number; pop: number; housing: number; land_km2: number; density_km2: number }
@@ -59,6 +63,7 @@ export interface Settings {
   weights: Weights
   tiles: { provider: 'osm' | 'carto'; carto_key: string }
   routing_enabled: boolean
+  city_lock: boolean
 }
 
 export interface Shift {

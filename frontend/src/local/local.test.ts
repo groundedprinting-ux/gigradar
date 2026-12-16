@@ -107,3 +107,25 @@ describe('area fetch (mocked network)', () => {
     expect(a.query.center).toEqual([34.1, -117.45])
   }, 20000)
 })
+
+describe('real-data improvements', () => {
+  it('fills missing hours only from agreeing locations of the same chain', async () => {
+    const { enrichHours } = await import('../lib/hours')
+    const P = (id: string, o: Partial<import('../lib/types').Poi>) => ({ id, kind: 'food' as const, lat: 34, lon: -117, ...o })
+    const out = enrichHours([
+      P('a', { brand: 'Taco Bell', opening_hours: 'Mo-Su 07:00-02:00' }), P('b', { brand: 'Taco Bell' }),
+      P('c', { name: 'Joe Diner', opening_hours: 'Mo-Fr 08:00-15:00' }), P('d', { name: 'Joe Diner' }), // only 1 source → no fill
+      P('e', { name: 'Pho 99' }),
+    ])
+    expect(out[1]).toMatchObject({ opening_hours: 'Mo-Su 07:00-02:00', hours_inferred: true })
+    expect(out[3].opening_hours).toBeUndefined()
+    expect(out[4].opening_hours).toBeUndefined()
+  })
+  it('uses a lighter Overpass query for wide areas and keeps city names', async () => {
+    const { overpassQuery, normalizeOverpass } = await import('./sources')
+    expect(overpassQuery([33.6, -117.9, 34.5, -117.0])).not.toContain('parking')
+    expect(overpassQuery([34.0, -117.5, 34.2, -117.3])).toContain('parking')
+    const p = normalizeOverpass({ elements: [{ type: 'node', id: 1, lat: 34.09, lon: -117.43, tags: { place: 'city', name: 'Fontana', population: '208393' } }] })
+    expect(p[0]).toMatchObject({ kind: 'place', name: 'Fontana', population: '208393' })
+  })
+})

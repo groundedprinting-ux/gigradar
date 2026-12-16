@@ -28,7 +28,7 @@ function CountUp({ value }: { value: number }) {
 const iconBtn = 'flex h-12 w-12 items-center justify-center rounded-full bg-black/70 text-white/85 backdrop-blur-md active:bg-white/15'
 
 export default function Home({ go: _go }: { go: (tab: string) => void }) {
-  const { current, area, areaLoading, now, baseRate, loc, gps, enableGps, disableGps, settings, saveSettings, placeLabel, historyModel, setManualLocation } = useApp()
+  const { current, area, areaLoading, now, baseRate, loc, gps, enableGps, disableGps, settings, saveSettings, placeLabel, historyModel, setManualLocation, lockCity } = useApp()
   const advice = useZoneAdvice()
   const week = useWeek()
   const win = bestUpcomingWindow(week, now, baseRate.rate)
@@ -57,7 +57,7 @@ export default function Home({ go: _go }: { go: (tab: string) => void }) {
     setZipErr(null)
     try {
       const r = await api.get<{ lat: number; lon: number; label: string }>(`/api/geocode/zip/${encodeURIComponent(zip.trim())}`)
-      disableGps(); setManualLocation({ lat: r.lat, lon: r.lon, label: r.label, source: 'zip' }); setPanel(null)
+      disableGps(); setManualLocation({ lat: r.lat, lon: r.lon, label: r.label, source: 'zip' }); saveSettings({ home: { lat: r.lat, lon: r.lon, label: r.label } }).catch(() => undefined); setPanel(null)
     } catch (e) { setZipErr(e instanceof Error ? e.message : 'Lookup failed') }
   }
 
@@ -86,7 +86,7 @@ export default function Home({ go: _go }: { go: (tab: string) => void }) {
       <div className="pointer-events-none absolute inset-x-0 top-0 z-[600] flex items-start justify-between px-5" style={{ paddingTop: 'calc(env(safe-area-inset-top) + 12px)' }}>
         <button onClick={() => setPanel(panel === 'place' ? null : 'place')} className="pointer-events-auto text-left [text-shadow:0_1px_8px_rgba(0,0,0,.9)]">
           <div className="text-[15px] font-medium tabular-nums text-white">{timeStr}<span className="ml-2.5 text-white/55">{temp}</span></div>
-          <div className="text-[13px] text-white/55">{place ?? 'Locating'}{gps.enabled ? ' · GPS' : ''}</div>
+          <div className="text-[13px] text-white/55">{place ?? 'Locating'}{gps.enabled ? ' · GPS' : lockCity ? ' · staying in city' : ''}</div>
         </button>
         <button aria-label={gps.enabled ? 'Stop GPS' : 'Use GPS'} onClick={gps.enabled ? disableGps : enableGps}
           className={`pointer-events-auto ${iconBtn} ${gps.enabled ? '!bg-white !text-black' : ''}`}><Crosshair size={20} strokeWidth={1.75} /></button>
@@ -138,7 +138,7 @@ export default function Home({ go: _go }: { go: (tab: string) => void }) {
               <div className="space-y-3">
                 {current.factors.map((f) => (
                   <div key={f.key}>
-                    <div className="flex justify-between text-[13px]"><span className="text-white/70">{f.label}</span><span className="tabular-nums text-white/90">{f.score == null ? 'no data' : Math.round(f.score)}</span></div>
+                    <div className="flex justify-between text-[13px]"><span className="text-white/75">{f.label} <span className={`ml-1 text-[11px] ${f.source.startsWith('Real') || f.source.startsWith('Your') ? 'text-white/45' : 'text-amber-300/70'}`}>{f.source}</span></span><span className="tabular-nums text-white/90">{f.score == null ? 'no data' : Math.round(f.score)}</span></div>
                     <div className="mt-1 h-[3px] rounded-full bg-white/8"><div className="h-full rounded-full bg-white/70" style={{ width: `${f.score ?? 0}%`, opacity: f.score == null ? 0 : 1 }} /></div>
                     {f.note && <div className="mt-0.5 text-[11px] text-white/35">{f.note}</div>}
                   </div>
@@ -166,6 +166,12 @@ export default function Home({ go: _go }: { go: (tab: string) => void }) {
                   <input className="h-12 min-w-0 flex-1 rounded-xl bg-white/8 px-4 text-base text-white outline-none placeholder:text-white/30 focus:bg-white/12" inputMode="numeric" placeholder="ZIP code" value={zip} onChange={(e) => setZip(e.target.value)} />
                   <button type="submit" className="h-12 rounded-xl bg-white px-5 text-[15px] font-medium text-black">Go</button>
                 </div>
+                {loc?.source === 'zip' && (
+                  <button type="button" onClick={() => saveSettings({ city_lock: !(settings?.city_lock !== false) })} className="flex w-full items-center justify-between py-1 text-[15px]">
+                    <span className="text-white/80">Keep suggestions in {(loc.label ?? '').split(',')[0]}</span>
+                    <span className={`relative h-7 w-12 rounded-full transition ${settings?.city_lock !== false ? 'bg-white' : 'bg-white/15'}`}><span className={`absolute top-1 h-5 w-5 rounded-full transition-all ${settings?.city_lock !== false ? 'left-6 bg-black' : 'left-1 bg-white/70'}`} /></span>
+                  </button>
+                )}
                 {zipErr && <div className="text-[13px] text-red-300">{zipErr}</div>}
                 {gps.error && <div className="text-[13px] text-red-300">{gps.error}</div>}
               </form>

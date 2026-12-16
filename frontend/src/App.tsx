@@ -1,8 +1,9 @@
-import { CalendarClock, DollarSign, Map, MoreHorizontal, Utensils } from 'lucide-react'
+import { Building2, CalendarClock, DollarSign, Map, MoreHorizontal, Utensils } from 'lucide-react'
 import { useState } from 'react'
 import { Btn, inputCls, Segmented } from './components/ui'
 import { setToken } from './lib/api'
 import { AppProvider, useApp } from './lib/store'
+import Cities from './pages/Cities'
 import Earnings from './pages/Earnings'
 import Home from './pages/Home'
 import Restaurants from './pages/Restaurants'
@@ -12,13 +13,14 @@ import Tools from './pages/Tools'
 
 const TABS = [
   { id: 'home', label: 'Drive', icon: Map },
+  { id: 'cities', label: 'Cities', icon: Building2 },
   { id: 'schedule', label: 'Schedule', icon: CalendarClock },
   { id: 'earnings', label: 'Earnings', icon: DollarSign },
   { id: 'restaurants', label: 'Food', icon: Utensils },
   { id: 'more', label: 'More', icon: MoreHorizontal },
 ] as const
 
-const TITLES: Record<string, string> = { schedule: 'When to drive', earnings: 'Earnings', restaurants: 'Restaurants', more: 'More' }
+const TITLES: Record<string, string> = { cities: 'Cities worth working', schedule: 'When to drive', earnings: 'Earnings', restaurants: 'Restaurants', more: 'More' }
 
 function TokenGate() {
   const [t, setT] = useState('')
@@ -55,6 +57,7 @@ function Shell() {
             <h1 className="text-[30px] font-extralight leading-none tracking-[-0.02em]">{TITLES[tab]}</h1>
             {!online && <span className="rounded-full bg-red-500/15 px-2.5 py-1 text-xs font-semibold text-red-300">Offline</span>}
           </header>
+          {tab === 'cities' && <Cities go={go} />}
           {tab === 'schedule' && <Schedule />}
           {tab === 'restaurants' && <Restaurants />}
           {tab === 'earnings' && <Earnings />}

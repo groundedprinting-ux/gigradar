@@ -50,7 +50,34 @@ export function nextChange(poi: Poi, at: Date): Date | null {
 export function hoursLabel(poi: Poi, at: Date): string {
   const o = isOpen(poi, at)
   if (o === null) return poi.opening_hours ? 'Hours unclear' : 'Hours unknown'
+  const chain = poi.hours_inferred ? ' (chain hours)' : ''
   const nc = nextChange(poi, at)
   const t = nc ? nc.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''
-  return o ? (t ? `Open · closes ${t}` : 'Open') : t ? `Closed · opens ${t}` : 'Closed'
+  return (o ? (t ? `Open · closes ${t}` : 'Open') : t ? `Closed · opens ${t}` : 'Closed') + chain
+}
+
+/**
+ * Fill missing hours from other locations of the same chain (real posted hours, not guesses).
+ * Uses the most common opening_hours among locations sharing a brand (or, for unbranded names,
+ * at least two same-named locations that agree). Marked hours_inferred so the UI can say so.
+ */
+export function enrichHours(pois: Poi[]): Poi[] {
+  const key = (p: Poi) => (p.brand || p.name || '').trim().toLowerCase()
+  const byKey = new Map<string, Map<string, number>>()
+  for (const p of pois) {
+    if (p.kind !== 'food' || !p.opening_hours || !key(p)) continue
+    const m = byKey.get(key(p)) ?? new Map<string, number>()
+    m.set(p.opening_hours, (m.get(p.opening_hours) ?? 0) + 1)
+    byKey.set(key(p), m)
+  }
+  return pois.map((p) => {
+    if (p.kind !== 'food' || p.opening_hours || !key(p)) return p
+    const m = byKey.get(key(p))
+    if (!m) return p
+    const [best, n] = [...m.entries()].sort((a, b) => b[1] - a[1])[0]
+    const total = [...m.values()].reduce((a, b) => a + b, 0)
+    if (!p.brand && n < 2) return p // unbranded: need two agreeing locations
+    if (n / total < 0.5) return p // locations disagree: don't pick one
+    return { ...p, opening_hours: best, hours_inferred: true }
+  })
 }

@@ -126,6 +126,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     },
     "tiles": {"provider": "osm", "carto_key": ""},
     "routing_enabled": True,
+    "city_lock": True,
 }
 
 

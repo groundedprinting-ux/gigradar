@@ -98,7 +98,16 @@ async function cached<T>(key: string, ttlMs: number, loader: () => Promise<[T, s
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter']
 const FOOD = new Set(['restaurant', 'fast_food', 'cafe', 'food_court', 'ice_cream'])
 
+/** Wide areas (city comparison) use a lighter query so the free server doesn't time out. */
+export const isWide = (b: number[]) => b[2] - b[0] > 0.6
 export function overpassQuery([s, w, n, e]: number[]) {
+  if (isWide([s, w, n, e])) return `[out:json][timeout:120][bbox:${s},${w},${n},${e}];
+(
+  nwr["amenity"~"^(restaurant|fast_food|cafe|food_court)$"];
+  nwr["shop"~"^(mall|department_store)$"];
+  node["place"~"^(city|town)$"];
+);
+out tags center qt;`
   return `[out:json][timeout:90][bbox:${s},${w},${n},${e}];
 (
   nwr["amenity"~"^(restaurant|fast_food|cafe|food_court|ice_cream)$"];
@@ -109,12 +118,14 @@ export function overpassQuery([s, w, n, e]: number[]) {
   nwr["industrial"~"^(warehouse|distribution)$"];
   nwr["office"]["name"];
   nwr["amenity"="parking"]["access"!~"^(private|no|customers_only)$"];
+  node["place"~"^(city|town)$"];
 );
 out tags center qt;`
 }
 
 function classify(t: Record<string, string>): Poi['kind'] | null {
   const a = t.amenity
+  if (t.place === 'city' || t.place === 'town') return 'place'
   if (a && FOOD.has(a)) return 'food'
   if (a === 'parking') return 'parking'
   if (a === 'school' || a === 'university' || a === 'college') return 'education'
@@ -125,7 +136,7 @@ function classify(t: Record<string, string>): Poi['kind'] | null {
   if ('office' in t) return 'office'
   return null
 }
-const KEEP = ['name', 'brand', 'cuisine', 'amenity', 'opening_hours', 'shop', 'addr:street', 'addr:housenumber', 'addr:city']
+const KEEP = ['name', 'population', 'place', 'brand', 'cuisine', 'amenity', 'opening_hours', 'shop', 'addr:street', 'addr:housenumber', 'addr:city']
 
 export function normalizeOverpass(raw: { elements?: { type: string; id: number; lat?: number; lon?: number; center?: { lat: number; lon: number }; tags?: Record<string, string> }[] }): Poi[] {
   const out: Poi[] = []
@@ -144,20 +155,21 @@ export function normalizeOverpass(raw: { elements?: { type: string; id: number; 
 
 export async function getPois(bbox: number[]): Promise<Got<Poi[]>> {
   const filt = (ps: Poi[]) => ps.filter((p) => p.lat >= bbox[0] && p.lat <= bbox[2] && p.lon >= bbox[1] && p.lon <= bbox[3])
-  const entries = await cacheIndex('overpass')
-  const reuse = (allowStale: boolean) => entries.find(({ e }) => e.bbox && contains(e.bbox, bbox) && (e.expiresAt >= Date.now() || (allowStale && e.expiresAt + 30 * 864e5 >= Date.now())))
+  const entries = await cacheIndex('overpass2')
+  const wide = isWide(bbox)
+  const reuse = (allowStale: boolean) => entries.find(({ e }) => e.bbox && contains(e.bbox, bbox) && (wide || !isWide(e.bbox)) && (e.expiresAt >= Date.now() || (allowStale && e.expiresAt + 30 * 864e5 >= Date.now())))
   const fresh = reuse(false)
   if (fresh) return { data: filt(fresh.e.data as Poi[]), fetchedAt: fresh.e.fetchedAt, stale: false, source: fresh.e.source, error: null }
   const errors: string[] = []
   for (const url of OVERPASS) {
     try {
       await bumpUsage('overpass', 60)
-      const r = await http(url, { method: 'POST', body: new URLSearchParams({ data: overpassQuery(bbox) }) }, 100000)
+      const r = await http(url, { method: 'POST', body: new URLSearchParams({ data: overpassQuery(bbox) }) }, 130000)
       const pois = normalizeOverpass(await r.json())
-      const key = `overpass:${bbox.join(',')}`
-      const src = `OpenStreetMap via ${new URL(url).host}`
+      const key = `overpass2:${bbox.join(',')}`
+      const src = `OpenStreetMap via ${new URL(url).host}${wide ? ' (restaurants only)' : ''}`
       await cachePut(key, src, pois, 24 * 3600e3, bbox)
-      await cacheIndexAdd('overpass', key)
+      await cacheIndexAdd('overpass2', key)
       return { data: pois, fetchedAt: Date.now(), stale: false, source: src, error: null }
     } catch (e) {
       errors.push((e as Error).message)

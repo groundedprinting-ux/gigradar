@@ -11,6 +11,7 @@ export const DEFAULT_SETTINGS = {
   weights: { restaurant_density: 20, time_of_day: 25, open_restaurants: 15, population: 10, weather: 10, events: 5, history: 15 },
   tiles: { provider: 'osm', carto_key: '' },
   routing_enabled: true,
+  city_lock: true,
 }
 
 export async function load<T>(key: string, fallback: T): Promise<T> {

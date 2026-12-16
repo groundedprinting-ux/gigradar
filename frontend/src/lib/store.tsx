@@ -1,9 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, flushOutbox, LOCAL, outboxCount, snapshot } from './api'
 import { requestPersistence } from '../local/store'
-import { distMi } from './geo'
+import { distMi, GridIndex } from './geo'
 import { buildHistory, type HistoryModel } from './history'
-import { setRegion } from './hours'
+import { enrichHours, setRegion } from './hours'
 import { baseRateOf } from './relocation'
 import { AreaModel } from './scoring'
 import type { AreaData, Cell, History, Settings, Zone } from './types'
@@ -41,6 +41,7 @@ interface AppState {
   authNeeded: boolean
   setAuthNeeded: (v: boolean) => void
   placeLabel: string | null
+  lockCity: string | null
 }
 
 const Ctx = createContext<AppState | null>(null)
@@ -168,12 +169,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setAreaLoading(true); setAreaError(null)
     try {
       const a = await api.get<AreaData>(`/api/area?lat=${loc.lat}&lon=${loc.lon}&radius_mi=${radius}`)
-      setArea(a); setAreaOrigin('network'); snapshot.save('area', a)
+      const e = { ...a, pois: enrichHours(a.pois) }
+      setArea(e); setAreaOrigin('network'); snapshot.save('area', a)
     } catch (e) {
       handleErr(e)
       setAreaError(e instanceof Error ? e.message : String(e))
       const s = await snapshot.load<AreaData>('area')
-      if (s && !area) { setArea(s.value); setAreaOrigin('offline') }
+      if (s && !area) { setArea({ ...s.value, pois: enrichHours(s.value.pois) }); setAreaOrigin('offline') }
     } finally {
       setAreaLoading(false)
     }
@@ -203,7 +205,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!model || !loc || !settings) return []
     return model.score({ center: loc, at: now, weights: settings.weights })
   }, [model, loc, now, settings])
-  const zonesRaw = useMemo(() => (model ? model.zones(cells) : []), [model, cells])
+  // City lock: with a ZIP chosen, keep suggestions inside that city (cells whose nearest OSM city/town is it).
+  const lockCity = loc?.source === 'zip' && settings?.city_lock !== false ? (loc.label ?? '').split(',')[0].trim() || null : null
+  const cityCells = useMemo(() => {
+    if (!lockCity || !area) return cells
+    const places = new GridIndex(area.pois.filter((p) => p.kind === 'place' && p.name), 0.05)
+    if (!places.near(loc!.lat, loc!.lon, 25).length) return cells
+    const own = (lat: number, lon: number) => places.near(lat, lon, 20).sort((a, b) => a.km - b.km)[0]?.item.name?.toLowerCase()
+    const want = lockCity.toLowerCase()
+    const inside = cells.filter((c) => own(c.lat, c.lon) === want)
+    return inside.length ? inside : cells
+  }, [cells, lockCity, area]) // eslint-disable-line react-hooks/exhaustive-deps
+  const zonesRaw = useMemo(() => (model ? model.zones(cityCells) : []), [model, cityCells])
   const current = useMemo(() => {
     if (!cells.length || !loc) return null
     return cells.reduce((best, c) => (c.distanceMi < best.distanceMi ? c : best), cells[0])
@@ -228,7 +241,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     settings, saveSettings, loc, setManualLocation, gps, enableGps, disableGps,
     area, areaOrigin, areaLoading, areaError, refreshArea,
     history, historyModel, reloadHistory, prefs, setPref,
-    model, cells, zones, current, travel, baseRate, now, online, queued, authNeeded, setAuthNeeded, placeLabel,
+    model, cells, zones, current, travel, baseRate, now, online, queued, authNeeded, setAuthNeeded, placeLabel, lockCity,
   }
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
