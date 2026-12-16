@@ -88,7 +88,7 @@ export default function Home({ go: _go }: { go: (tab: string) => void }) {
       <div className="pointer-events-none absolute inset-x-0 top-0 z-[600] flex items-start justify-between px-5" style={{ paddingTop: 'calc(env(safe-area-inset-top) + 12px)' }}>
         <button onClick={() => setPanel(panel === 'place' ? null : 'place')} className="pointer-events-auto text-left [text-shadow:0_1px_8px_rgba(0,0,0,.9)]">
           <div className="text-[15px] font-medium tabular-nums text-white">{timeStr}<span className="ml-2.5 text-white/55">{temp}</span></div>
-          <div className="text-[13px] text-white/55">{place ?? 'Locating'}{gps.enabled ? ' · GPS' : lockCity ? ' · staying in city' : ''}</div>
+          <div className="text-[13px] text-white/55">{lockCity ?? place ?? 'Locating'}{lockCity ? ' only' : ''}{gps.enabled ? ' · GPS' : ''}</div>
         </button>
         <button aria-label={gps.enabled ? 'Stop GPS' : 'Use GPS'} onClick={gps.enabled ? disableGps : enableGps}
           className={`pointer-events-auto ${iconBtn} ${gps.enabled ? '!bg-white !text-black' : ''}`}><Crosshair size={20} strokeWidth={1.75} /></button>
@@ -168,9 +168,9 @@ export default function Home({ go: _go }: { go: (tab: string) => void }) {
                   <input className="h-12 min-w-0 flex-1 rounded-xl bg-white/8 px-4 text-base text-white outline-none placeholder:text-white/30 focus:bg-white/12" inputMode="numeric" placeholder="ZIP code" value={zip} onChange={(e) => setZip(e.target.value)} />
                   <button type="submit" className="h-12 rounded-xl bg-white px-5 text-[15px] font-medium text-black">Go</button>
                 </div>
-                {loc?.source === 'zip' && (
+                {(
                   <button type="button" onClick={() => saveSettings({ city_lock: !(settings?.city_lock !== false) })} className="flex w-full items-center justify-between py-1 text-[15px]">
-                    <span className="text-white/80">Keep suggestions in {(loc.label ?? '').split(',')[0]}</span>
+                    <span className="text-white/80">Only show {lockCity ?? place ?? 'my city'}</span>
                     <span className={`relative h-7 w-12 rounded-full transition ${settings?.city_lock !== false ? 'bg-white' : 'bg-white/15'}`}><span className={`absolute top-1 h-5 w-5 rounded-full transition-all ${settings?.city_lock !== false ? 'left-6 bg-black' : 'left-1 bg-white/70'}`} /></span>
                   </button>
                 )}

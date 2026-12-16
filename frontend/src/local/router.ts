@@ -39,6 +39,7 @@ export async function localApi(method: string, path: string, body?: unknown): Pr
     if (seg[1] === 'geocode' && seg[2] === 'zip') {
       try { return await src.zipLookup(decodeURIComponent(seg[3])) } catch (e) { throw new LocalError(404, (e as Error).message) }
     }
+    if (p === '/api/city') { try { return await src.getCityBoundary(+q.get('lat')!, +q.get('lon')!) } catch (e) { throw new LocalError(503, (e as Error).message) } }
     if (p === '/api/geocode/reverse') { try { return await src.reverse(+q.get('lat')!, +q.get('lon')!) } catch { return { label: null } } }
     if (p === '/api/history') return history()
     if (p === '/api/stats') { const h = await history(); return tr.stats(h.shifts, h.deliveries, await getSettings()) }

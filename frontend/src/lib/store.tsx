@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError, flushOutbox, LOCAL, outboxCount, snapshot } from './api'
 import { requestPersistence } from '../local/store'
-import { distMi, GridIndex } from './geo'
+import { distMi } from './geo'
+import { inBoundary, type CityBoundary } from '../local/sources'
 import { buildHistory, type HistoryModel } from './history'
 import { enrichHours, setRegion } from './hours'
 import { baseRateOf } from './relocation'
@@ -44,6 +45,8 @@ interface AppState {
   setAuthNeeded: (v: boolean) => void
   placeLabel: string | null
   lockCity: string | null
+  city: CityBoundary | null
+  mapCells: Cell[]
 }
 
 const Ctx = createContext<AppState | null>(null)
@@ -236,17 +239,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!model || !loc || !settings) return []
     return model.score({ center: loc, at: now, weights: settings.weights })
   }, [model, loc, now, settings])
-  // City lock: with a ZIP chosen, keep suggestions inside that city (cells whose nearest OSM city/town is it).
-  const lockCity = loc?.source === 'zip' && settings?.city_lock !== false ? (loc.label ?? '').split(',')[0].trim() || null : null
+  // City lock: keep the main screen inside the real city you're in (2020 Census boundary), for GPS,
+  // home and ZIP alike. Falls back to "nearest OSM city centre" only if the boundary can't be fetched.
+  const [city, setCity] = useState<CityBoundary | null>(null)
+  useEffect(() => {
+    if (!loc) return
+    if (city && inBoundary(city, loc.lat, loc.lon)) return
+    let gone = false
+    api.get<CityBoundary | null>(`/api/city?lat=${loc.lat.toFixed(5)}&lon=${loc.lon.toFixed(5)}`)
+      .then((b) => { if (!gone) setCity(b) }).catch(() => { if (!gone) setCity(null) })
+    return () => { gone = true }
+  }, [loc?.lat.toFixed(3), loc?.lon.toFixed(3)]) // eslint-disable-line react-hooks/exhaustive-deps
+  const lockOn = settings?.city_lock !== false
+  const lockCity = lockOn ? city?.name ?? null : null
   const cityCells = useMemo(() => {
-    if (!lockCity || !area) return cells
-    const places = new GridIndex(area.pois.filter((p) => p.kind === 'place' && p.name), 0.05)
-    if (!places.near(loc!.lat, loc!.lon, 25).length) return cells
-    const own = (lat: number, lon: number) => places.near(lat, lon, 20).sort((a, b) => a.km - b.km)[0]?.item.name?.toLowerCase()
-    const want = lockCity.toLowerCase()
-    const inside = cells.filter((c) => own(c.lat, c.lon) === want)
+    if (!lockOn || !city) return cells
+    const inside = cells.filter((c) => inBoundary(city, c.lat, c.lon))
     return inside.length ? inside : cells
-  }, [cells, lockCity, area]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cells, city, lockOn])
   const zonesRaw = useMemo(() => (model ? model.zones(cityCells) : []), [model, cityCells])
   const current = useMemo(() => {
     if (!cells.length || !loc) return null
@@ -272,7 +282,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     settings, saveSettings, loc, setManualLocation, gps, enableGps, disableGps,
     area, areaOrigin, areaLoading, areaError, refreshArea,
     history, historyModel, reloadHistory, reloadAll, syncState, prefs, setPref,
-    model, cells, zones, current, travel, baseRate, now, online, queued, authNeeded, setAuthNeeded, placeLabel, lockCity,
+    model, cells, zones, current, travel, baseRate, now, online, queued, authNeeded, setAuthNeeded, placeLabel, lockCity, city: lockOn ? city : null, mapCells: cityCells,
   }
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

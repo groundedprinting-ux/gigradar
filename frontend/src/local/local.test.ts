@@ -129,3 +129,30 @@ describe('real-data improvements', () => {
     expect(p[0]).toMatchObject({ kind: 'place', name: 'Fontana', population: '208393' })
   })
 })
+
+describe('city boundary', () => {
+  it('tests points against real-style rings, including holes', async () => {
+    const { inBoundary } = await import('./sources')
+    const b = { name: 'Testville', geoid: '1', kind: 'city' as const, bbox: [0, 0, 10, 10],
+      rings: [[[0, 0], [0, 10], [10, 10], [10, 0], [0, 0]], [[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]]] }
+    expect(inBoundary(b, 2, 2)).toBe(true)   // inside
+    expect(inBoundary(b, 5, 5)).toBe(false)  // in the hole (e.g. an unincorporated island)
+    expect(inBoundary(b, 11, 5)).toBe(false) // outside
+  })
+  it('fetches the containing city from the Census and caches it', async () => {
+    const { getCityBoundary } = await import('./sources')
+    const calls: string[] = []
+    vi.stubGlobal('navigator', { onLine: true })
+    vi.stubGlobal('fetch', vi.fn(async (u: string) => {
+      calls.push(String(u))
+      return new Response(JSON.stringify({ features: String(u).includes('/4/query') ? [{ attributes: { BASENAME: 'Fontana', NAME: 'Fontana city', GEOID: '0624680' },
+        geometry: { rings: [[[-117.53, 34.03], [-117.53, 34.2], [-117.37, 34.2], [-117.37, 34.03], [-117.53, 34.03]]] } }] : [] }), { status: 200 })
+    }))
+    const b = await getCityBoundary(34.0922, -117.435)
+    expect(b?.name).toBe('Fontana')
+    const again = await getCityBoundary(34.1, -117.44)
+    expect(again?.geoid).toBe('0624680')
+    expect(calls).toHaveLength(1) // second lookup served from cache
+    vi.unstubAllGlobals()
+  })
+})

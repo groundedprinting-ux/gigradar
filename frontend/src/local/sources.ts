@@ -243,6 +243,48 @@ export function getTracts(bbox: number[]): Promise<Got<Tract[]>> {
   }, 365 * 864e5)
 }
 
+// ------------------------------------------------------------------ City boundaries (Census TIGERweb places)
+const PLACES = 'https://tigerweb.geo.census.gov/arcgis/rest/services/Census2020/Places_CouSub_ConCity_SubMCD/MapServer'
+export interface CityBoundary { name: string; geoid: string; kind: 'city' | 'community'; rings: number[][][]; bbox: number[] }
+
+/** Even-odd ray casting over all rings (handles holes and multi-part cities). Rings are [lon, lat]. */
+export function inBoundary(b: CityBoundary, lat: number, lon: number): boolean {
+  if (lat < b.bbox[0] || lat > b.bbox[2] || lon < b.bbox[1] || lon > b.bbox[3]) return false
+  let inside = false
+  for (const ring of b.rings)
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i], [xj, yj] = ring[j]
+      if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside
+    }
+  return inside
+}
+
+/** The real city (or unincorporated community) that contains a point, from the 2020 Census. */
+export async function getCityBoundary(lat: number, lon: number): Promise<CityBoundary | null> {
+  for (const { e } of await cacheIndex('cityb')) {
+    const b = e.data as CityBoundary
+    if (e.expiresAt > Date.now() && inBoundary(b, lat, lon)) return b
+  }
+  for (const [layer, kind] of [[4, 'city'], [5, 'community']] as const) {
+    const q = new URLSearchParams({ geometry: `${lon},${lat}`, geometryType: 'esriGeometryPoint', inSR: '4326', outSR: '4326',
+      spatialRel: 'esriSpatialRelIntersects', outFields: 'NAME,BASENAME,GEOID', returnGeometry: 'true', maxAllowableOffset: '0.0003', geometryPrecision: '5', f: 'json' })
+    const url = `${PLACES}/${layer}/query?${q}`
+    let j: { features?: { attributes: Record<string, string>; geometry?: { rings: number[][][] } }[] }
+    try { j = await (await http(url)).json() } catch { j = await jsonp(url) }
+    const f = j.features?.find((x) => x.geometry?.rings?.length)
+    if (!f) continue
+    const rings = f.geometry!.rings
+    let s = 90, w = 180, n = -90, ea = -180
+    for (const r of rings) for (const [x, y] of r) { s = Math.min(s, y); n = Math.max(n, y); w = Math.min(w, x); ea = Math.max(ea, x) }
+    const b: CityBoundary = { name: f.attributes.BASENAME || f.attributes.NAME, geoid: f.attributes.GEOID, kind, rings, bbox: [s, w, n, ea] }
+    const key = `cityb:${b.geoid}`
+    await cachePut(key, 'U.S. Census Bureau places (2020)', b, 180 * 864e5)
+    await cacheIndexAdd('cityb', key)
+    return b
+  }
+  return null
+}
+
 // ------------------------------------------------------------------ Weather: Open-Meteo → NWS fallback
 const WMO: Record<number, string> = { 0: 'Clear', 1: 'Mostly clear', 2: 'Partly cloudy', 3: 'Overcast', 45: 'Fog', 48: 'Fog', 51: 'Light drizzle', 53: 'Drizzle', 55: 'Heavy drizzle', 56: 'Freezing drizzle', 57: 'Freezing drizzle', 61: 'Light rain', 63: 'Rain', 65: 'Heavy rain', 66: 'Freezing rain', 67: 'Freezing rain', 71: 'Light snow', 73: 'Snow', 75: 'Heavy snow', 77: 'Snow grains', 80: 'Rain showers', 81: 'Rain showers', 82: 'Violent rain showers', 85: 'Snow showers', 86: 'Snow showers', 95: 'Thunderstorm', 96: 'Thunderstorm', 99: 'Thunderstorm' }
 

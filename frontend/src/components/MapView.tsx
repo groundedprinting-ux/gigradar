@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { distKm } from '../lib/geo'
 import { hoursLabel, isOpen } from '../lib/hours'
 import { scoreColor, scoreWord } from '../lib/scoring'
+import { inBoundary } from '../local/sources'
 import { useApp } from '../lib/store'
 import type { Cell, Zone } from '../lib/types'
 import { directionsUrl } from './ui'
@@ -56,7 +57,7 @@ function zoneEl(z: Zone): HTMLElement {
 export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focus, inset = 0, recenter = 0 }: {
   layers?: Layers; height?: string; focus?: Zone | null; inset?: number; rounded?: boolean; recenter?: number
 }) {
-  const { loc, cells, zones, area, settings, now, model } = useApp()
+  const { loc, mapCells: cells, zones, area, settings, now, model, city } = useApp()
   const el = useRef<HTMLDivElement>(null)
   const map = useRef<MLMap | null>(null)
   const [ready, setReady] = useState(false)
@@ -84,7 +85,8 @@ export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focu
           paint: { 'fill-extrusion-color': '#1d2026', 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.85 } })
       }
       const empty = fc([])
-      for (const id of ['gr-cells', 'gr-radius', 'gr-food', 'gr-shop', 'gr-places']) m.addSource(id, { type: 'geojson', data: empty })
+      for (const id of ['gr-cells', 'gr-radius', 'gr-food', 'gr-shop', 'gr-places', 'gr-city']) m.addSource(id, { type: 'geojson', data: empty })
+      m.addLayer({ id: 'gr-city-line', type: 'line', source: 'gr-city', paint: { 'line-color': '#ffffff', 'line-opacity': 0.55, 'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1.2, 15, 2.5] } })
       m.addLayer({ id: 'gr-radius', type: 'line', source: 'gr-radius', paint: { 'line-color': '#ffffff', 'line-opacity': 0.25, 'line-width': 1.2, 'line-dasharray': [2, 3] } })
       // Soft glow per zone, coloured by its own score (not by how many zones overlap).
       m.addLayer({ id: 'gr-heat', type: 'circle', source: 'gr-cells', filter: ['!=', ['get', 'gray'], true], layout: { 'circle-sort-key': ['get', 's'] }, paint: {
@@ -141,6 +143,13 @@ export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focu
     src('gr-radius')?.setData(fc([circlePoly(loc.lat, loc.lon, settings?.radius_mi ?? 10)]))
   }, [ready, loc, settings?.radius_mi])
 
+  // Outline of the city you're locked to (real Census boundary).
+  useEffect(() => {
+    if (!ready) return
+    src('gr-city')?.setData(fc(city ? [{ type: 'Feature', geometry: { type: 'Polygon', coordinates: city.rings }, properties: {} }] : []))
+    map.current!.setLayoutProperty('gr-radius', 'visibility', city ? 'none' : 'visible')
+  }, [ready, city])
+
   useEffect(() => {
     if (ready && loc) map.current!.easeTo({ center: [loc.lon, loc.lat], duration: 600 })
   }, [ready, loc?.lat.toFixed(3), loc?.lon.toFixed(3)]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -170,7 +179,8 @@ export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focu
 
   useEffect(() => {
     if (!ready || !area) return
-    const food = !layers.restaurants ? [] : area.pois.filter((p) => p.kind === 'food').flatMap((p) => {
+    const inCity = (p: { lat: number; lon: number }) => !city || inBoundary(city, p.lat, p.lon)
+    const food = !layers.restaurants ? [] : area.pois.filter((p) => p.kind === 'food' && inCity(p)).flatMap((p) => {
       const o = isOpen(p, now)
       if (layers.openOnly && o !== true) return []
       const cat = [p.amenity?.replace('_', ' '), p.cuisine?.split(';')[0]?.replace('_', ' ')].filter(Boolean).join(' · ')
@@ -178,10 +188,10 @@ export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focu
         c: o === true ? '#3ddc84' : o === false ? '#52525b' : '#d4d4d8', a: o === null ? 0.45 : 1 })]
     })
     src('gr-food')?.setData(fc(food))
-    src('gr-shop')?.setData(fc(layers.shopping ? area.pois.filter((p) => p.kind === 'shopping' && p.name).map((p) => pt(p.lon, p.lat)) : []))
+    src('gr-shop')?.setData(fc(layers.shopping ? area.pois.filter((p) => p.kind === 'shopping' && p.name && inCity(p)).map((p) => pt(p.lon, p.lat)) : []))
     const col: Record<string, string> = { education: '#60a5fa', hospital: '#f472b6', warehouse: '#fbbf24', office: '#94a3b8' }
     src('gr-places')?.setData(fc(layers.places ? area.pois.filter((p) => col[p.kind]).map((p) => pt(p.lon, p.lat, { c: col[p.kind] })) : []))
-  }, [ready, area, layers.restaurants, layers.openOnly, layers.shopping, layers.places, now])
+  }, [ready, area, layers.restaurants, layers.openOnly, layers.shopping, layers.places, now, city])
 
   // Hotspots and closures as DOM markers (crisp, animated).
   useEffect(() => {
