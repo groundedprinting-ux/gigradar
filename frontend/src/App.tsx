@@ -50,7 +50,7 @@ function Shell() {
   return (
     <div className="min-h-dvh">
       {tab === 'home' ? <Home go={go} /> : (
-        <div className="mx-auto max-w-3xl px-4 pb-28" style={{ paddingTop: 'calc(env(safe-area-inset-top) + 14px)' }}>
+        <div key={tab} className="rise mx-auto max-w-3xl px-4 pb-28" style={{ paddingTop: 'calc(env(safe-area-inset-top) + 14px)' }}>
           <header className="mb-4 flex items-end justify-between">
             <h1 className="text-[32px] font-black leading-none tracking-tight">{TITLES[tab]}</h1>
             {!online && <span className="rounded-full bg-red-500/15 px-2.5 py-1 text-xs font-semibold text-red-300">Offline</span>}
@@ -61,7 +61,7 @@ function Shell() {
           {tab === 'more' && <More />}
         </div>
       )}
-      <nav className="fixed inset-x-0 bottom-0 z-[1000] border-t border-white/[.06] bg-black/90 backdrop-blur-xl" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+      <nav className="glass fixed inset-x-0 bottom-0 z-[1000] !border-x-0 !border-b-0" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
         <div className="mx-auto flex h-16 max-w-3xl">
           {TABS.map(({ id, label, icon: Icon }) => {
             const on = tab === id

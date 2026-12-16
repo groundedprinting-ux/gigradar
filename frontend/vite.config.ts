@@ -37,6 +37,7 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [],
         skipWaiting: true,
+        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
         clientsClaim: true,
         cleanupOutdatedCaches: true,
       },

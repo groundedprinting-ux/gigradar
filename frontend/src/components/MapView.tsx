@@ -1,6 +1,8 @@
-import L from 'leaflet'
-import 'leaflet/dist/leaflet.css'
-import { useEffect, useRef } from 'react'
+import * as maplibregl from 'maplibre-gl'
+import type { GeoJSONSource, Map as MLMap, StyleSpecification } from 'maplibre-gl'
+import 'maplibre-gl/dist/maplibre-gl.css'
+import { useEffect, useRef, useState } from 'react'
+import { distKm } from '../lib/geo'
 import { isOpen } from '../lib/hours'
 import { scoreColor, scoreWord } from '../lib/scoring'
 import { useApp } from '../lib/store'
@@ -9,152 +11,166 @@ import type { Cell, Zone } from '../lib/types'
 export interface Layers { heat: boolean; restaurants: boolean; openOnly: boolean; shopping: boolean; zones: boolean; closures: boolean; places: boolean }
 export const DEFAULT_LAYERS: Layers = { heat: true, restaurants: false, openOnly: false, shopping: true, zones: true, closures: true, places: false }
 
-const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
-
-function cellPopup(c: Cell): string {
-  const rows = c.factors.map((f) => `<tr><td>${esc(f.label)}</td><td style="text-align:right">${f.score == null ? '<i>n/a</i>' : Math.round(f.score)}</td><td style="text-align:right;opacity:.6">${f.weight}%</td></tr>`).join('')
-  return `<div class="gr-pop"><b>${c.score} · ${scoreWord(c.score, c.confidence)}</b> <span style="opacity:.7">confidence ${c.confidence}%</span>
-  <div style="opacity:.7;font-size:11px">Predicted demand — not live platform data</div>
-  <ul>${c.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
-  <table>${rows}</table><div style="opacity:.6">${c.distanceMi.toFixed(1)} mi away</div></div>`
+// Free vector tiles, no key, no view limits (OpenFreeMap). Raster OSM is only a fallback.
+const STYLE_URL = 'https://tiles.openfreemap.org/styles/dark'
+const FALLBACK: StyleSpecification = {
+  version: 8,
+  sources: { osm: { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, attribution: '© OpenStreetMap contributors' } },
+  layers: [{ id: 'osm', type: 'raster', source: 'osm', paint: { 'raster-saturation': -0.8, 'raster-brightness-max': 0.35 } }],
 }
 
-export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focus, inset = 0, rounded = true, recenter = 0 }: { layers?: Layers; height?: string; focus?: Zone | null; inset?: number; rounded?: boolean; recenter?: number }) {
-  const { loc, cells, zones, area, settings, now, gps } = useApp()
+const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
+const fc = (features: GeoJSON.Feature[]): GeoJSON.FeatureCollection => ({ type: 'FeatureCollection', features })
+const pt = (lon: number, lat: number, properties: Record<string, unknown> = {}): GeoJSON.Feature => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [lon, lat] }, properties })
+
+function circlePoly(lat: number, lon: number, mi: number): GeoJSON.Feature {
+  const pts: number[][] = []
+  for (let i = 0; i <= 72; i++) {
+    const a = (i / 72) * 2 * Math.PI
+    pts.push([lon + (mi / (69 * Math.cos((lat * Math.PI) / 180))) * Math.cos(a), lat + (mi / 69) * Math.sin(a)])
+  }
+  return { type: 'Feature', geometry: { type: 'LineString', coordinates: pts }, properties: {} }
+}
+
+function cellPopup(c: Cell): string {
+  const rows = c.factors.map((f) => `<div class="gr-row"><span>${esc(f.label)}</span><b>${f.score == null ? '—' : Math.round(f.score)}</b></div>`).join('')
+  return `<div class="gr-pop"><div class="gr-big" style="color:${scoreColor(c.score, c.confidence)}">${c.score} <span>${scoreWord(c.score, c.confidence)}</span></div>
+  <div class="gr-sub">Predicted · ${c.confidence}% confidence · ${c.distanceMi.toFixed(1)} mi away</div>
+  <ul>${c.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>${rows}</div>`
+}
+
+function zoneEl(z: Zone): HTMLElement {
+  const el = document.createElement('button')
+  el.className = `gr-zone ${z.rank === 1 ? 'gr-pulse' : ''}`
+  el.style.setProperty('--c', scoreColor(z.score, z.confidence))
+  el.innerHTML = `<span>${z.rank}</span>`
+  el.setAttribute('aria-label', `Hotspot ${z.rank}: ${z.label}`)
+  return el
+}
+
+export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focus, inset = 0, recenter = 0 }: {
+  layers?: Layers; height?: string; focus?: Zone | null; inset?: number; rounded?: boolean; recenter?: number
+}) {
+  const { loc, cells, zones, area, settings, now } = useApp()
   const el = useRef<HTMLDivElement>(null)
-  const map = useRef<L.Map | null>(null)
-  const groups = useRef<Record<string, L.LayerGroup>>({})
-  const tileLayer = useRef<L.TileLayer | null>(null)
-  const renderer = useRef(L.canvas({ padding: 0.3 }))
+  const map = useRef<MLMap | null>(null)
+  const [ready, setReady] = useState(false)
+  const markers = useRef<maplibregl.Marker[]>([])
+  const me = useRef<maplibregl.Marker | null>(null)
+  const cellsRef = useRef<Cell[]>([])
+  cellsRef.current = cells
 
   useEffect(() => {
     if (!el.current || map.current) return
-    const m = L.map(el.current, { zoomControl: !('ontouchstart' in window), attributionControl: true, preferCanvas: true })
-    m.setView([loc?.lat ?? 34.09, loc?.lon ?? -117.43], 12)
-    for (const k of ['heat', 'places', 'restaurants', 'shopping', 'closures', 'zones', 'me']) groups.current[k] = L.layerGroup().addTo(m)
+    const m = new maplibregl.Map({
+      container: el.current, style: STYLE_URL, center: [loc?.lon ?? -117.435, loc?.lat ?? 34.092], zoom: 12,
+      attributionControl: { compact: true }, pitchWithRotate: true, maxPitch: 65, fadeDuration: 150,
+    })
+    let fellBack = false
+    m.on('error', (e) => {
+      if (!fellBack && !m.isStyleLoaded() && String((e as unknown as { error?: { message?: string } }).error?.message ?? '').match(/style|fetch|Failed/i)) { fellBack = true; m.setStyle(FALLBACK) }
+    })
+    m.on('load', () => {
+      // Make the basemap a touch deeper and calmer so the demand glow carries the colour.
+      try { if (m.getLayer('background')) m.setPaintProperty('background', 'background-color', '#08090b') } catch { /* style variant */ }
+      try { if (m.getLayer('water')) m.setPaintProperty('water', 'fill-color', '#0c1420') } catch { /* style variant */ }
+      if (m.getSource('openmaptiles') && !m.getLayer('gr-3d')) {
+        m.addLayer({ id: 'gr-3d', type: 'fill-extrusion', source: 'openmaptiles', 'source-layer': 'building', minzoom: 14,
+          paint: { 'fill-extrusion-color': '#1d2026', 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 6], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.85 } })
+      }
+      const empty = fc([])
+      for (const id of ['gr-cells', 'gr-radius', 'gr-food', 'gr-shop', 'gr-places']) m.addSource(id, { type: 'geojson', data: empty })
+      m.addLayer({ id: 'gr-radius', type: 'line', source: 'gr-radius', paint: { 'line-color': '#ffffff', 'line-opacity': 0.25, 'line-width': 1.2, 'line-dasharray': [2, 3] } })
+      m.addLayer({ id: 'gr-heat', type: 'heatmap', source: 'gr-cells', maxzoom: 17, paint: {
+        'heatmap-weight': ['get', 'w'],
+        'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 9, 0.6, 13, 1.1, 16, 1.6],
+        'heatmap-radius': ['interpolate', ['exponential', 2], ['zoom'], 9, 10, 12, 34, 14, 90, 16, 260],
+        'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 9, 0.85, 16, 0.55],
+        'heatmap-color': ['interpolate', ['linear'], ['heatmap-density'], 0, 'rgba(0,0,0,0)', 0.15, 'rgba(34,197,94,0.35)', 0.4, 'rgba(234,179,8,0.55)', 0.65, 'rgba(249,115,22,0.7)', 0.9, 'rgba(239,68,68,0.85)', 1, 'rgba(255,90,90,0.95)'],
+      } })
+      m.addLayer({ id: 'gr-gray', type: 'circle', source: 'gr-cells', filter: ['==', ['get', 'gray'], true], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 4, 15, 18], 'circle-color': '#6b7280', 'circle-opacity': 0.25, 'circle-blur': 0.8 } })
+      m.addLayer({ id: 'gr-places', type: 'circle', source: 'gr-places', paint: { 'circle-radius': 3, 'circle-color': ['get', 'c'], 'circle-opacity': 0.8 } })
+      m.addLayer({ id: 'gr-shop', type: 'circle', source: 'gr-shop', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3, 15, 7], 'circle-color': '#c084fc', 'circle-opacity': 0.25, 'circle-stroke-color': '#c084fc', 'circle-stroke-width': 1.5 } })
+      m.addLayer({ id: 'gr-food', type: 'circle', source: 'gr-food', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 2.5, 16, 6], 'circle-color': ['get', 'c'], 'circle-stroke-color': '#000', 'circle-stroke-width': 1 } })
+      m.on('click', 'gr-food', (e: maplibregl.MapLayerMouseEvent) => {
+        const p = e.features?.[0]?.properties as Record<string, string>
+        new maplibregl.Popup({ offset: 8 }).setLngLat(e.lngLat).setHTML(`<div class="gr-pop"><b>${esc(p.name)}</b><div class="gr-sub">${esc(p.cat)} · ${esc(p.status)}</div></div>`).addTo(m)
+      })
+      m.on('click', (e: maplibregl.MapMouseEvent) => {
+        if (m.queryRenderedFeatures(e.point, { layers: ['gr-food'] }).length) return
+        let best: Cell | null = null, bd = Infinity
+        for (const c of cellsRef.current) { const d = distKm(e.lngLat.lat, e.lngLat.lng, c.lat, c.lon); if (d < bd) { bd = d; best = c } }
+        if (best && bd < 1.5) new maplibregl.Popup({ maxWidth: '300px' }).setLngLat([best.lon, best.lat]).setHTML(cellPopup(best)).addTo(m)
+      })
+      setReady(true)
+    })
     map.current = m
     return () => { m.remove(); map.current = null }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Tiles: loaded only for the visible map (no prefetching, per the OSM tile policy).
-  useEffect(() => {
-    const m = map.current
-    if (!m || !settings) return
-    tileLayer.current?.remove()
-    const carto = settings.tiles.provider === 'carto' && settings.tiles.carto_key
-    tileLayer.current = carto
-      ? L.tileLayer(`https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.png?key=${encodeURIComponent(settings.tiles.carto_key)}`, {
-          maxZoom: 20, maxNativeZoom: 18, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors © <a href="https://carto.com/attribution/">CARTO</a>' })
-      : L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-          maxZoom: 19, className: 'osm-dark', attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' })
-    tileLayer.current.addTo(m)
-  }, [settings?.tiles.provider, settings?.tiles.carto_key]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Keep controls and the "centre" of the map above the bottom sheet.
+  useEffect(() => { map.current?.easeTo({ padding: { top: 70, bottom: Math.min(inset, 400), left: 0, right: 0 }, duration: 300 }) }, [inset])
+
+  const src = (id: string) => map.current?.getSource(id) as GeoJSONSource | undefined
 
   useEffect(() => {
-    const g = groups.current.me
-    if (!g || !loc) return
-    g.clearLayers()
-    L.circle([loc.lat, loc.lon], { radius: (settings?.radius_mi ?? 10) * 1609.34, color: '#ffffff', weight: 1, opacity: 0.35, fill: false, dashArray: '4 6', interactive: false }).addTo(g)
-    if (loc.accuracy && loc.accuracy < 2000) L.circle([loc.lat, loc.lon], { radius: loc.accuracy, color: '#3b82f6', weight: 0, fillOpacity: 0.15, interactive: false }).addTo(g)
-    // A DOM marker (not canvas) so the heatmap can never paint over "you".
-    L.marker([loc.lat, loc.lon], { icon: L.divIcon({ className: '', html: '<div class="gr-me"></div>', iconSize: [18, 18] }), zIndexOffset: 2000 })
-      .bindTooltip(loc.source === 'gps' ? 'You (GPS)' : `Location: ${loc.label ?? loc.source}`).addTo(g)
-  }, [loc, settings?.radius_mi, gps.enabled])
+    if (!ready || !loc) return
+    if (!me.current) {
+      const d = document.createElement('div'); d.className = 'gr-me'
+      me.current = new maplibregl.Marker({ element: d }).setLngLat([loc.lon, loc.lat]).addTo(map.current!)
+    } else me.current.setLngLat([loc.lon, loc.lat])
+    src('gr-radius')?.setData(fc([circlePoly(loc.lat, loc.lon, settings?.radius_mi ?? 10)]))
+  }, [ready, loc, settings?.radius_mi])
 
   useEffect(() => {
-    const m = map.current
-    if (m && loc) m.setView([loc.lat, loc.lon], m.getZoom() || 12, { animate: false })
-  }, [loc?.lat.toFixed(3), loc?.lon.toFixed(3)]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (ready && loc) map.current!.easeTo({ center: [loc.lon, loc.lat], duration: 600 })
+  }, [ready, loc?.lat.toFixed(3), loc?.lon.toFixed(3)]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (focus && map.current) map.current.setView([focus.lat, focus.lon], 15)
-  }, [focus])
-
-  useEffect(() => {
-    if (recenter && map.current && loc) map.current.setView([loc.lat, loc.lon], 13)
+    if (ready && recenter && loc) map.current!.flyTo({ center: [loc.lon, loc.lat], zoom: 13, pitch: 0, bearing: 0, duration: 900 })
   }, [recenter]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    const g = groups.current.heat
-    if (!g) return
-    g.clearLayers()
-    if (!layers.heat) return
-    for (const c of cells) {
-      const color = scoreColor(c.score, c.confidence)
-      const h = c.size / 2
-      L.rectangle([[c.lat - h, c.lon - h], [c.lat + h, c.lon + h]], {
-        renderer: renderer.current, stroke: false, fillColor: color, fillOpacity: c.confidence < 35 ? 0.25 : 0.18 + 0.4 * (c.score / 100),
-      }).bindPopup(() => cellPopup(c), { maxWidth: 300 }).addTo(g)
-    }
-  }, [cells, layers.heat])
+    if (ready && focus) map.current!.flyTo({ center: [focus.lon, focus.lat], zoom: 15.2, pitch: 55, bearing: -20, duration: 1600, essential: true })
+  }, [focus, ready])
 
   useEffect(() => {
-    const g = groups.current.restaurants
-    if (!g) return
-    g.clearLayers()
-    if (!layers.restaurants || !area) return
-    for (const p of area.pois) {
-      if (p.kind !== 'food') continue
+    if (!ready) return
+    const feats = layers.heat ? cells.map((c) => pt(c.lon, c.lat, { w: c.confidence < 35 ? 0 : Math.max(0, (c.score - 25) / 75) ** 1.6, gray: c.confidence < 35 })) : []
+    src('gr-cells')?.setData(fc(feats))
+  }, [ready, cells, layers.heat])
+
+  useEffect(() => {
+    if (!ready || !area) return
+    const food = !layers.restaurants ? [] : area.pois.filter((p) => p.kind === 'food').flatMap((p) => {
       const o = isOpen(p, now)
-      if (layers.openOnly && o !== true) continue
-      L.circleMarker([p.lat, p.lon], { renderer: renderer.current, radius: 4, weight: 1, color: '#000',
-        fillColor: o === true ? '#22c55e' : o === false ? '#3f3f46' : '#a1a1aa', fillOpacity: 0.9 })
-        .bindPopup(`<b>${esc(p.name ?? 'Unnamed')}</b><br>${esc(p.cuisine ?? p.amenity)}<br>${o === null ? 'Hours unknown' : o ? 'Open now' : 'Closed now'}${p.opening_hours ? `<br><span style="opacity:.6">${esc(p.opening_hours)}</span>` : ''}`)
-        .addTo(g)
-    }
-  }, [area, layers.restaurants, layers.openOnly, now])
-
-  useEffect(() => {
-    const g = groups.current.shopping
-    if (!g) return
-    g.clearLayers()
-    if (!layers.shopping || !area) return
-    for (const p of area.pois) {
-      if (p.kind !== 'shopping' || !p.name) continue
-      L.circleMarker([p.lat, p.lon], { renderer: renderer.current, radius: 6, weight: 2, color: '#c084fc', fillOpacity: 0.2 })
-        .bindTooltip(esc(p.name)).addTo(g)
-    }
-  }, [area, layers.shopping])
-
-  useEffect(() => {
-    const g = groups.current.places
-    if (!g) return
-    g.clearLayers()
-    if (!layers.places || !area) return
+      if (layers.openOnly && o !== true) return []
+      return [pt(p.lon, p.lat, { name: p.name ?? 'Unnamed', cat: p.cuisine ?? p.amenity ?? '', status: o === null ? 'hours unknown' : o ? 'open now' : 'closed now', c: o === true ? '#3ddc84' : o === false ? '#3f3f46' : '#a1a1aa' })]
+    })
+    src('gr-food')?.setData(fc(food))
+    src('gr-shop')?.setData(fc(layers.shopping ? area.pois.filter((p) => p.kind === 'shopping' && p.name).map((p) => pt(p.lon, p.lat)) : []))
     const col: Record<string, string> = { education: '#60a5fa', hospital: '#f472b6', warehouse: '#fbbf24', office: '#94a3b8' }
-    for (const p of area.pois) {
-      if (!col[p.kind]) continue
-      L.circleMarker([p.lat, p.lon], { renderer: renderer.current, radius: 3, weight: 0, fillColor: col[p.kind], fillOpacity: 0.8 })
-        .bindTooltip(`${esc(p.name ?? p.kind)} (${p.kind})`).addTo(g)
-    }
-  }, [area, layers.places])
+    src('gr-places')?.setData(fc(layers.places ? area.pois.filter((p) => col[p.kind]).map((p) => pt(p.lon, p.lat, { c: col[p.kind] })) : []))
+  }, [ready, area, layers.restaurants, layers.openOnly, layers.shopping, layers.places, now])
 
+  // Hotspots and closures as DOM markers (crisp, animated).
   useEffect(() => {
-    const g = groups.current.closures
-    if (!g) return
-    g.clearLayers()
-    if (!layers.closures || !area) return
-    for (const c of area.closures) {
-      L.marker([c.lat, c.lon], { icon: L.divIcon({ className: '', html: '<div class="gr-closure">✕</div>', iconSize: [18, 18] }) })
-        .bindPopup(`<b>Road closure</b><br>${esc(c.route)} ${esc(c.location)}<br>${esc(c.type)} · ${esc(c.facility)} · lanes: ${esc(c.lanes_closed)}<br>ends ${esc(c.ends)}<br><span style="opacity:.6">Caltrans LCS</span>`)
-        .addTo(g)
+    if (!ready) return
+    for (const mk of markers.current) mk.remove()
+    markers.current = []
+    if (layers.zones) for (const z of zones) {
+      const t = z.travel ? `${z.travel.miles.toFixed(1)} mi · ${Math.round(z.travel.minutes)} min` : `${z.distanceMi.toFixed(1)} mi`
+      markers.current.push(new maplibregl.Marker({ element: zoneEl(z) }).setLngLat([z.lon, z.lat])
+        .setPopup(new maplibregl.Popup({ maxWidth: '300px', offset: 18 }).setHTML(`<div class="gr-pop"><div class="gr-title">#${z.rank} ${esc(z.label)}</div><div class="gr-sub">${t}</div></div>${cellPopup(z)}`))
+        .addTo(map.current!))
     }
-  }, [area, layers.closures])
-
-  useEffect(() => {
-    const g = groups.current.zones
-    if (!g) return
-    g.clearLayers()
-    if (!layers.zones) return
-    for (const z of zones) {
-      const t = z.travel ? `${z.travel.miles.toFixed(1)} mi · ${Math.round(z.travel.minutes)} min${z.travel.method === 'estimate' ? ' (est.)' : ''}` : `${z.distanceMi.toFixed(1)} mi`
-      L.marker([z.lat, z.lon], {
-        icon: L.divIcon({ className: '', html: `<div class="gr-zone" style="border-color:${scoreColor(z.score, z.confidence)}">${z.rank}</div>`, iconSize: [28, 28] }),
-        zIndexOffset: 1000,
-      }).bindPopup(`<div class="gr-pop"><b>#${z.rank} ${esc(z.label)}</b><br>${t}${cellPopup(z).replace('<div class="gr-pop">', '<div>')}</div>`, { maxWidth: 300 }).addTo(g)
+    if (layers.closures && area) for (const c of area.closures) {
+      const d = document.createElement('div'); d.className = 'gr-closure'; d.textContent = '✕'
+      markers.current.push(new maplibregl.Marker({ element: d }).setLngLat([c.lon, c.lat])
+        .setPopup(new maplibregl.Popup({ offset: 10 }).setHTML(`<div class="gr-pop"><b>Road closure</b><div class="gr-sub">${esc(c.route)} ${esc(c.location)}</div><div>${esc(c.type)} · ${esc(c.facility)} · lanes ${esc(c.lanes_closed)}</div><div class="gr-sub">Ends ${esc(c.ends)} · Caltrans</div></div>`))
+        .addTo(map.current!))
     }
-  }, [zones, layers.zones])
+  }, [ready, zones, area, layers.zones, layers.closures])
 
-  // Controls (incl. the required OSM attribution) are lifted above any bottom sheet via --inset.
-  return <div ref={el} style={{ height, ['--inset' as string]: `${inset}px` }} className={`gr-map w-full overflow-hidden ${rounded ? 'rounded-3xl' : ''}`} />
+  return <div ref={el} style={{ height, ['--inset' as string]: `${inset}px` }} className="gr-map w-full" />
 }

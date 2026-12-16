@@ -13,6 +13,19 @@ import { scoreColor, scoreWord } from '../lib/scoring'
 import { useApp } from '../lib/store'
 import type { Stats, Zone } from '../lib/types'
 
+function CountUp({ value }: { value: number }) {
+  const [v, setV] = useState(value)
+  const from = useRef(value)
+  useEffect(() => {
+    const a = from.current, t0 = performance.now(), dur = 700
+    let raf = 0
+    const tick = (t: number) => { const k = Math.min(1, (t - t0) / dur), e = 1 - (1 - k) ** 3; setV(Math.round(a + (value - a) * e)); if (k < 1) raf = requestAnimationFrame(tick); else from.current = value }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [value])
+  return <>{v}</>
+}
+
 const NAV_H = 64
 const PEEK = 268
 const RADII = [3, 5, 10, 15, 25]
@@ -70,12 +83,12 @@ export default function Home({ go }: { go: (tab: string) => void }) {
 
   return (
     <div className="fixed inset-0 overflow-hidden" style={{ bottom: `calc(${NAV_H}px + env(safe-area-inset-bottom))` }}>
-      <MapView layers={layers} height="100%" focus={focus} rounded={false} inset={open ? sheetH : PEEK - 8} recenter={recenter} />
+      <MapView layers={layers} height="100%" focus={focus} inset={open ? sheetH : PEEK - 8} recenter={recenter} />
 
       {/* Top controls */}
       <div className={`pointer-events-none absolute inset-x-0 top-0 z-[600] px-3 transition-opacity duration-200 ${open ? 'opacity-0 [&_*]:!pointer-events-none' : ''}`} style={{ paddingTop: 'calc(env(safe-area-inset-top) + 10px)' }}>
         <div className="pointer-events-auto flex items-center gap-2">
-          <button onClick={() => setZipOpen(!zipOpen)} className="flex min-h-12 min-w-0 flex-1 items-center gap-2.5 rounded-full bg-black/80 px-4 text-left shadow-lg backdrop-blur-md">
+          <button onClick={() => setZipOpen(!zipOpen)} className="flex min-h-12 min-w-0 flex-1 items-center gap-2.5 rounded-full glass px-4 text-left shadow-lg">
             <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: col, boxShadow: `0 0 0 4px ${col}33` }} />
             <span className="min-w-0">
               <span className="block truncate text-[15px] font-bold leading-tight">{place ?? 'Locating…'}</span>
@@ -83,19 +96,19 @@ export default function Home({ go }: { go: (tab: string) => void }) {
             </span>
           </button>
           <button aria-label={gps.enabled ? 'Stop GPS' : 'Use GPS'} onClick={gps.enabled ? disableGps : enableGps}
-            className={`flex h-12 w-12 items-center justify-center rounded-full shadow-lg backdrop-blur-md ${gps.enabled ? 'bg-blue-500 text-white' : 'bg-black/80 text-white'}`}><Crosshair size={20} /></button>
-          <button aria-label="Map layers" onClick={() => setShowLayers(!showLayers)} className="flex h-12 w-12 items-center justify-center rounded-full bg-black/80 text-white shadow-lg backdrop-blur-md"><LayersIcon size={20} /></button>
+            className={`flex h-12 w-12 items-center justify-center rounded-full shadow-lg backdrop-blur-md ${gps.enabled ? 'bg-blue-500 text-white' : 'glass text-white'}`}><Crosshair size={20} /></button>
+          <button aria-label="Map layers" onClick={() => setShowLayers(!showLayers)} className="flex h-12 w-12 items-center justify-center rounded-full glass text-white shadow-lg"><LayersIcon size={20} /></button>
         </div>
         {gps.error && <div className="pointer-events-auto mt-2 rounded-2xl bg-red-500/90 px-3 py-2 text-xs font-semibold">{gps.error}</div>}
         {zipOpen && (
-          <form className="pointer-events-auto mt-2 flex gap-2 rounded-3xl bg-black/85 p-2 shadow-lg backdrop-blur-md" onSubmit={(e) => { e.preventDefault(); goZip() }}>
+          <form className="pointer-events-auto mt-2 flex gap-2 rounded-3xl glass p-2 shadow-lg" onSubmit={(e) => { e.preventDefault(); goZip() }}>
             <input autoFocus className={inputCls} inputMode="numeric" placeholder="ZIP code, e.g. 92335" value={zip} onChange={(e) => setZip(e.target.value)} />
             <Btn type="submit">Go</Btn>
           </form>
         )}
         {zipErr && <div className="pointer-events-auto mt-2 text-xs text-red-300">{zipErr}</div>}
         {showLayers && (
-          <div className="pointer-events-auto mt-2 rounded-3xl bg-black/85 p-3 shadow-lg backdrop-blur-md">
+          <div className="pointer-events-auto mt-2 rounded-3xl glass p-3 shadow-lg">
             <div className="mb-2 text-xs font-semibold text-white/50">Radius</div>
             <div className="mb-3 flex gap-1.5">{RADII.map((r) => <button key={r} onClick={() => saveSettings({ radius_mi: r })} className={`min-h-9 flex-1 rounded-full text-sm font-bold ${r === radius ? 'bg-white text-black' : 'bg-raised text-white/70'}`}>{r} mi</button>)}</div>
             <div className="flex flex-wrap gap-1.5">{(Object.keys(LBL) as (keyof Layers)[]).map((k) => (
@@ -106,11 +119,11 @@ export default function Home({ go }: { go: (tab: string) => void }) {
 
       {/* Recenter */}
       <button aria-label="Center on me" onClick={() => setRecenter((n) => n + 1)}
-        className="absolute right-3 z-[600] flex h-11 w-11 items-center justify-center rounded-full bg-black/80 shadow-lg backdrop-blur-md transition-[bottom] duration-300"
+        className="absolute right-3 z-[600] flex h-11 w-11 items-center justify-center rounded-full glass shadow-lg transition-[bottom] duration-300"
         style={{ bottom: (open ? sheetH : PEEK) + 12, opacity: open ? 0 : 1 }}><LocateFixed size={19} /></button>
 
       {/* Bottom sheet */}
-      <div className={`sheet absolute inset-x-0 bottom-0 z-[700] flex flex-col rounded-t-[28px] bg-[#0d0d0f] shadow-[0_-12px_40px_rgba(0,0,0,.6)] ${drag != null ? 'dragging' : ''}`}
+      <div className={`sheet absolute inset-x-0 bottom-0 z-[700] flex flex-col rounded-t-[30px] bg-[#0b0b0d]/95 backdrop-blur-xl border-t border-white/[.06] shadow-[0_-16px_50px_rgba(0,0,0,.65)] ${drag != null ? 'dragging' : ''}`}
         style={{ height: sheetH, transform: `translateY(${y}px)` }}>
         <div className="shrink-0 cursor-grab touch-none px-4 pt-2.5" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
           <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-white/25" />
@@ -120,7 +133,7 @@ export default function Home({ go }: { go: (tab: string) => void }) {
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-white/50">Demand here now · predicted</div>
                 <div className="flex items-baseline gap-2">
-                  <span className="text-[44px] font-black leading-none tracking-tight tabular-nums" style={{ color: col }}>{current.score}</span>
+                  <span className="text-[48px] font-black leading-none tracking-[-0.04em] tabular-nums" style={{ color: col, textShadow: `0 0 28px ${col}66` }}><CountUp value={current.score} /></span>
                   <span className="truncate text-xl font-extrabold">{scoreWord(current.score, current.confidence)}</span>
                 </div>
               </div>
@@ -130,16 +143,18 @@ export default function Home({ go }: { go: (tab: string) => void }) {
               </div>
             </div>
           ) : (
-            <div className="flex items-center gap-3 py-2 text-sm text-white/60">
-              {areaLoading ? <RefreshCw size={18} className="animate-spin" /> : null}
-              {areaLoading ? 'Loading restaurants, weather and census data… first load can take up to a minute.' : 'No restaurants in range. Try a bigger radius.'}
-            </div>
+            areaLoading ? (
+              <div className="space-y-2 py-1">
+                <div className="shimmer h-3 w-40" /><div className="shimmer h-11 w-52" />
+                <div className="flex items-center gap-2 pt-1 text-xs text-white/45"><RefreshCw size={13} className="animate-spin" />Scanning restaurants, weather &amp; census near you… first load can take up to a minute.</div>
+              </div>
+            ) : <div className="py-2 text-sm text-white/60">No restaurants in range. Try a bigger radius.</div>
           )}
         </div>
 
         <div className={`no-scrollbar min-h-0 flex-1 space-y-3 px-4 pb-6 pt-3 ${open ? 'overflow-y-auto' : 'overflow-hidden'}`}>
           {best && (
-            <div className="rounded-3xl bg-charcoal p-4">
+            <div className="rise rounded-3xl bg-gradient-to-br from-[#17171b] to-[#101013] p-4 ring-1 ring-white/[.06]">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-white/50">Best move</div>
@@ -181,7 +196,7 @@ export default function Home({ go }: { go: (tab: string) => void }) {
           <Card title="Hotspots" right={<Badge>predicted</Badge>}>
             <ol className="-mx-1">
               {advice.slice(0, 5).map((a) => (
-                <li key={a.zone.id} className="flex items-center gap-3 rounded-2xl px-1 py-2.5">
+                <li key={a.zone.id} className="rise flex items-center gap-3 rounded-2xl px-1 py-2.5" style={{ animationDelay: `${a.zone.rank * 40}ms` }}>
                   <button onClick={() => { setFocus(a.zone); setOpen(false) }} className="flex min-w-0 flex-1 items-center gap-3 text-left">
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-black" style={{ background: `${scoreColor(a.zone.score, a.zone.confidence)}22`, color: scoreColor(a.zone.score, a.zone.confidence) }}>{a.zone.score}</span>
                     <span className="min-w-0">
