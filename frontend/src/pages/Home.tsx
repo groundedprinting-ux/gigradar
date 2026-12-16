@@ -28,7 +28,7 @@ function CountUp({ value }: { value: number }) {
 const iconBtn = 'flex h-12 w-12 items-center justify-center rounded-full bg-black/70 text-white/85 backdrop-blur-md active:bg-white/15'
 
 export default function Home({ go: _go }: { go: (tab: string) => void }) {
-  const { current, area, areaLoading, now, baseRate, loc, gps, enableGps, disableGps, settings, saveSettings, placeLabel, historyModel, setManualLocation, lockCity } = useApp()
+  const { current, area, areaLoading, areaError, refreshArea, now, baseRate, loc, gps, enableGps, disableGps, settings, saveSettings, placeLabel, historyModel, setManualLocation, lockCity } = useApp()
   const advice = useZoneAdvice()
   const week = useWeek()
   const win = bestUpcomingWindow(week, now, baseRate.rate)
@@ -67,7 +67,9 @@ export default function Home({ go: _go }: { go: (tab: string) => void }) {
   const timeStr = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 
   // One instruction, like a nav prompt.
-  let headline = 'Finding hotspots', sub = areaLoading ? 'Scanning restaurants, weather and census data' : 'No restaurants in range'
+  const poisDown = !areaLoading && area?.status.pois?.ok === false
+  let headline = areaLoading ? 'Finding hotspots' : poisDown || areaError ? 'Map data didn’t load' : 'No restaurants in range'
+  let sub = areaLoading ? 'Loading restaurants, weather and census data (up to ~1 min)' : poisDown || areaError ? 'Free map servers are busy · tap to retry' : 'Try a bigger radius'
   if (sel) {
     if (idx === 0 && !isMove) {
       headline = sel.reloc.action === 'wait' ? `Wait, then head to ${sel.zone.label.replace(/^Near /, '')}` : 'Stay here'
@@ -113,7 +115,7 @@ export default function Home({ go: _go }: { go: (tab: string) => void }) {
 
         <div className="flex items-center gap-2 rounded-2xl bg-[#141416]/95 p-2 pl-1.5 backdrop-blur-md">
           <button aria-label="Previous option" onClick={() => step(-1)} className="flex h-11 w-8 items-center justify-center text-white/40 active:text-white"><ChevronLeft size={20} /></button>
-          <button onClick={() => sel && setFocus(sel.zone)} className="min-w-0 flex-1 text-left">
+          <button onClick={() => (sel ? setFocus(sel.zone) : refreshArea(true))} className="min-w-0 flex-1 text-left">
             <div className="truncate text-[17px] font-medium text-white">{headline}</div>
             <div className="truncate text-[13px] text-white/50">{sub}</div>
           </button>

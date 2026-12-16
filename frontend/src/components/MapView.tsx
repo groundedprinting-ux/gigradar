@@ -4,16 +4,17 @@ import 'maplibre-gl/dist/maplibre-gl.css'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import { useEffect, useRef, useState } from 'react'
 import { distKm } from '../lib/geo'
-import { isOpen } from '../lib/hours'
+import { hoursLabel, isOpen } from '../lib/hours'
 import { scoreColor, scoreWord } from '../lib/scoring'
 import { useApp } from '../lib/store'
 import type { Cell, Zone } from '../lib/types'
+import { directionsUrl } from './ui'
 
 // The bundler must ship MapLibre's worker as its own file; point MapLibre at it explicitly.
 maplibregl.setWorkerUrl(workerUrl)
 
 export interface Layers { heat: boolean; restaurants: boolean; openOnly: boolean; shopping: boolean; zones: boolean; closures: boolean; places: boolean }
-export const DEFAULT_LAYERS: Layers = { heat: true, restaurants: false, openOnly: false, shopping: false, zones: true, closures: true, places: false }
+export const DEFAULT_LAYERS: Layers = { heat: true, restaurants: true, openOnly: false, shopping: false, zones: true, closures: true, places: false }
 
 // Free vector tiles, no key, no view limits (OpenFreeMap). Raster OSM is only a fallback.
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/dark'
@@ -95,10 +96,22 @@ export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focu
       m.addLayer({ id: 'gr-gray', type: 'circle', source: 'gr-cells', filter: ['==', ['get', 'gray'], true], paint: { 'circle-radius': 14, 'circle-color': '#6b7280', 'circle-opacity': 0.18, 'circle-blur': 0.85 } })
       m.addLayer({ id: 'gr-places', type: 'circle', source: 'gr-places', paint: { 'circle-radius': 3, 'circle-color': ['get', 'c'], 'circle-opacity': 0.8 } })
       m.addLayer({ id: 'gr-shop', type: 'circle', source: 'gr-shop', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3, 15, 7], 'circle-color': '#c084fc', 'circle-opacity': 0.25, 'circle-stroke-color': '#c084fc', 'circle-stroke-width': 1.5 } })
-      m.addLayer({ id: 'gr-food', type: 'circle', source: 'gr-food', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 2.5, 16, 6], 'circle-color': ['get', 'c'], 'circle-stroke-color': '#000', 'circle-stroke-width': 1 } })
+      m.addLayer({ id: 'gr-food', type: 'circle', source: 'gr-food', layout: { 'circle-sort-key': ['get', 'o'] }, paint: {
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 2.2, 13, 3.5, 16, 7],
+        'circle-color': ['get', 'c'], 'circle-opacity': ['get', 'a'],
+        'circle-stroke-color': '#0b0b0d', 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 12, 0.5, 16, 1.5],
+      } })
+      if (m.getStyle().glyphs) m.addLayer({ id: 'gr-food-label', type: 'symbol', source: 'gr-food', minzoom: 14.3, layout: {
+        'text-field': ['get', 'name'], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-offset': [0, 0.9], 'text-anchor': 'top',
+        'text-max-width': 8, 'text-optional': true, 'symbol-sort-key': ['-', 0, ['get', 'o']],
+      }, paint: { 'text-color': ['case', ['==', ['get', 'o'], 2], '#e4e4e7', '#8b8b93'], 'text-halo-color': '#000', 'text-halo-width': 1.2 } })
       m.on('click', 'gr-food', (e: maplibregl.MapLayerMouseEvent) => {
-        const p = e.features?.[0]?.properties as Record<string, string>
-        new maplibregl.Popup({ offset: 8 }).setLngLat(e.lngLat).setHTML(`<div class="gr-pop"><b>${esc(p.name)}</b><div class="gr-sub">${esc(p.cat)} · ${esc(p.status)}</div></div>`).addTo(m)
+        const f = e.features?.[0]
+        const p = f?.properties as Record<string, string>
+        const [lon, lat] = (f?.geometry as GeoJSON.Point).coordinates
+        new maplibregl.Popup({ offset: 10, maxWidth: '260px' }).setLngLat([lon, lat]).setHTML(`<div class="gr-pop"><div class="gr-title">${esc(p.name)}</div><div class="gr-sub">${esc(p.cat)}</div>
+          <div style="margin-top:6px;color:${p.o === '2' ? '#3ddc84' : p.o === '0' ? '#a1a1aa' : '#d4d4d8'}">${esc(p.status)}</div>
+          <a class="gr-nav" href="${directionsUrl(lat, lon)}" target="_blank" rel="noopener">Navigate</a></div>`).addTo(m)
       })
       m.on('click', (e: maplibregl.MapMouseEvent) => {
         if (m.queryRenderedFeatures(e.point, { layers: ['gr-food'] }).length) return
@@ -160,7 +173,9 @@ export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focu
     const food = !layers.restaurants ? [] : area.pois.filter((p) => p.kind === 'food').flatMap((p) => {
       const o = isOpen(p, now)
       if (layers.openOnly && o !== true) return []
-      return [pt(p.lon, p.lat, { name: p.name ?? 'Unnamed', cat: p.cuisine ?? p.amenity ?? '', status: o === null ? 'hours unknown' : o ? 'open now' : 'closed now', c: o === true ? '#3ddc84' : o === false ? '#3f3f46' : '#a1a1aa' })]
+      const cat = [p.amenity?.replace('_', ' '), p.cuisine?.split(';')[0]?.replace('_', ' ')].filter(Boolean).join(' · ')
+      return [pt(p.lon, p.lat, { name: p.name ?? p.brand ?? 'Restaurant', cat, status: hoursLabel(p, now), o: o === true ? 2 : o === false ? 0 : 1,
+        c: o === true ? '#3ddc84' : o === false ? '#52525b' : '#d4d4d8', a: o === null ? 0.45 : 1 })]
     })
     src('gr-food')?.setData(fc(food))
     src('gr-shop')?.setData(fc(layers.shopping ? area.pois.filter((p) => p.kind === 'shopping' && p.name).map((p) => pt(p.lon, p.lat)) : []))

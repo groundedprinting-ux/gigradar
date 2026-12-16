@@ -187,12 +187,14 @@ export async function getPois(bbox: number[]): Promise<Got<Poi[]>> {
       return { data: filt(snap.pois), fetchedAt: snap.at, stale: false, source: snap.source, error: null }
     }
   } catch { /* no snapshot for this area */ }
-  // 2) Live Overpass, retrying busy servers with backoff (as Overpass asks).
-  for (let round = 0; round < 3; round++) {
+  // 2) Live Overpass, retrying busy servers with backoff (as Overpass asks) — but never longer than ~75 s.
+  const deadline = Date.now() + 75_000
+  for (let round = 0; round < 3 && Date.now() < deadline; round++) {
     for (const url of OVERPASS) {
+      if (Date.now() > deadline) break
       try {
         await bumpUsage('overpass', 60)
-        const r = await http(url, { method: 'POST', body: new URLSearchParams({ data: overpassQuery(bbox) }) }, 130000)
+        const r = await http(url, { method: 'POST', body: new URLSearchParams({ data: overpassQuery(bbox) }) }, Math.max(5000, Math.min(wide ? 60000 : 40000, deadline - Date.now())))
         const text = await r.text()
         if (!text.trimStart().startsWith('{')) throw new SourceError(`${new URL(url).host} busy`)
         const pois = normalizeOverpass(JSON.parse(text))
@@ -205,11 +207,11 @@ export async function getPois(bbox: number[]): Promise<Got<Poi[]>> {
         if ((e as Error).message.includes('cap')) { round = 9; break }
       }
     }
-    if (round < 2) await new Promise((r) => setTimeout(r, round === 0 ? 4000 : 12000))
+    if (round < 2 && Date.now() + 4000 < deadline) await new Promise((r) => setTimeout(r, round === 0 ? 3000 : 8000))
   }
   const stale = reuse(true)
   if (stale) return { data: filt(stale.e.data as Poi[]), fetchedAt: stale.e.fetchedAt, stale: true, source: stale.e.source, error: errors.join('; ') }
-  throw new SourceError(errors.join('; '))
+  throw new SourceError(`OpenStreetMap servers are busy (${errors.length} tries). ${errors.slice(-1)[0] ?? ''}`)
 }
 
 // ------------------------------------------------------------------ Census (TIGERweb, 2020 tracts)
