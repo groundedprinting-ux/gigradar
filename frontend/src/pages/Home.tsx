@@ -82,7 +82,7 @@ export default function Home({ go }: { go: (tab: string) => void }) {
   const col = current ? scoreColor(current.score, current.confidence) : '#6b7280'
 
   return (
-    <div className="fixed inset-0 overflow-hidden" style={{ bottom: `calc(${NAV_H}px + env(safe-area-inset-bottom))` }}>
+    <div className="fixed inset-0 overflow-clip" style={{ bottom: `calc(${NAV_H}px + env(safe-area-inset-bottom))` }}>
       <MapView layers={layers} height="100%" focus={focus} inset={open ? sheetH : PEEK - 8} recenter={recenter} />
 
       {/* Top controls */}
@@ -152,7 +152,7 @@ export default function Home({ go }: { go: (tab: string) => void }) {
           )}
         </div>
 
-        <div className={`no-scrollbar min-h-0 flex-1 space-y-3 px-4 pb-6 pt-3 ${open ? 'overflow-y-auto' : 'overflow-hidden'}`}>
+        <div className={`no-scrollbar min-h-0 flex-1 space-y-3 px-4 pb-6 pt-3 ${open ? 'overflow-y-auto' : 'overflow-clip'}`}>
           {best && (
             <div className="rise rounded-3xl bg-gradient-to-br from-[#17171b] to-[#101013] p-4 ring-1 ring-white/[.06]">
               <div className="flex items-start justify-between gap-3">
