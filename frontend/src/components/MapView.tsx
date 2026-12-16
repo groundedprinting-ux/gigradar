@@ -87,10 +87,10 @@ export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focu
       m.addLayer({ id: 'gr-radius', type: 'line', source: 'gr-radius', paint: { 'line-color': '#ffffff', 'line-opacity': 0.25, 'line-width': 1.2, 'line-dasharray': [2, 3] } })
       m.addLayer({ id: 'gr-heat', type: 'heatmap', source: 'gr-cells', maxzoom: 17, paint: {
         'heatmap-weight': ['get', 'w'],
-        'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 9, 0.6, 13, 1.1, 16, 1.6],
-        'heatmap-radius': ['interpolate', ['exponential', 2], ['zoom'], 9, 10, 12, 34, 14, 90, 16, 260],
-        'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 9, 0.85, 16, 0.55],
-        'heatmap-color': ['interpolate', ['linear'], ['heatmap-density'], 0, 'rgba(0,0,0,0)', 0.15, 'rgba(34,197,94,0.35)', 0.4, 'rgba(234,179,8,0.55)', 0.65, 'rgba(249,115,22,0.7)', 0.9, 'rgba(239,68,68,0.85)', 1, 'rgba(255,90,90,0.95)'],
+        'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 9, 1.4, 12, 2.2, 14, 2.8, 16, 3.2],
+        'heatmap-radius': ['interpolate', ['exponential', 2], ['zoom'], 9, 16, 11, 34, 12, 52, 13, 80, 14, 130, 16, 380],
+        'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 9, 0.9, 15, 0.75, 17, 0.5],
+        'heatmap-color': ['interpolate', ['linear'], ['heatmap-density'], 0, 'rgba(0,0,0,0)', 0.08, 'rgba(34,197,94,0.30)', 0.3, 'rgba(34,197,94,0.55)', 0.5, 'rgba(234,179,8,0.65)', 0.72, 'rgba(249,115,22,0.75)', 0.9, 'rgba(239,68,68,0.85)', 1, 'rgba(255,99,99,0.92)'],
       } })
       m.addLayer({ id: 'gr-gray', type: 'circle', source: 'gr-cells', filter: ['==', ['get', 'gray'], true], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 4, 15, 18], 'circle-color': '#6b7280', 'circle-opacity': 0.25, 'circle-blur': 0.8 } })
       m.addLayer({ id: 'gr-places', type: 'circle', source: 'gr-places', paint: { 'circle-radius': 3, 'circle-color': ['get', 'c'], 'circle-opacity': 0.8 } })
@@ -140,7 +140,7 @@ export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focu
 
   useEffect(() => {
     if (!ready) return
-    const feats = layers.heat ? cells.map((c) => pt(c.lon, c.lat, { w: c.confidence < 35 ? 0 : Math.max(0, (c.score - 25) / 75) ** 1.6, gray: c.confidence < 35 })) : []
+    const feats = layers.heat ? cells.map((c) => pt(c.lon, c.lat, { w: c.confidence < 35 ? 0 : Math.max(0, (c.score - 20) / 80) ** 1.35, gray: c.confidence < 35 })) : []
     src('gr-cells')?.setData(fc(feats))
   }, [ready, cells, layers.heat])
 
