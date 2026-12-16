@@ -127,7 +127,9 @@ export default function Cities({ go }: { go: (tab: string) => void }) {
             </div>
           </li>
         ))}
-        {!loading && area && !sorted.length && <li className="py-6 text-[13px] text-white/45">No cities with enough restaurants mapped nearby.</li>}
+        {!loading && area && !sorted.length && (area.status.pois?.ok === false
+          ? <li className="py-6 text-[13px] text-white/55">OpenStreetMap’s free servers are busy right now, so no restaurant data came back. <button className="underline" onClick={load}>Try again</button></li>
+          : <li className="py-6 text-[13px] text-white/45">No cities with enough restaurants mapped nearby.</li>)}
       </ul>
       {!!sorted.length && <p className="text-[12px] text-white/35">Tap a city to work there: GigRadar centers on it and keeps suggestions inside it. “Worth it” weighs predicted demand against fuel, wear and unpaid drive time.</p>}
     </div>
