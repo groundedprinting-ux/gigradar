@@ -19,7 +19,7 @@ function cellPopup(c: Cell): string {
   <table>${rows}</table><div style="opacity:.6">${c.distanceMi.toFixed(1)} mi away</div></div>`
 }
 
-export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focus }: { layers?: Layers; height?: string; focus?: Zone | null }) {
+export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focus, inset = 0, rounded = true, recenter = 0 }: { layers?: Layers; height?: string; focus?: Zone | null; inset?: number; rounded?: boolean; recenter?: number }) {
   const { loc, cells, zones, area, settings, now, gps } = useApp()
   const el = useRef<HTMLDivElement>(null)
   const map = useRef<L.Map | null>(null)
@@ -29,7 +29,7 @@ export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focu
 
   useEffect(() => {
     if (!el.current || map.current) return
-    const m = L.map(el.current, { zoomControl: true, attributionControl: true, preferCanvas: true })
+    const m = L.map(el.current, { zoomControl: !('ontouchstart' in window), attributionControl: true, preferCanvas: true })
     m.setView([loc?.lat ?? 34.09, loc?.lon ?? -117.43], 12)
     for (const k of ['heat', 'places', 'restaurants', 'shopping', 'closures', 'zones', 'me']) groups.current[k] = L.layerGroup().addTo(m)
     map.current = m
@@ -69,6 +69,10 @@ export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focu
   useEffect(() => {
     if (focus && map.current) map.current.setView([focus.lat, focus.lon], 15)
   }, [focus])
+
+  useEffect(() => {
+    if (recenter && map.current && loc) map.current.setView([loc.lat, loc.lon], 13)
+  }, [recenter]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const g = groups.current.heat
@@ -151,5 +155,6 @@ export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focu
     }
   }, [zones, layers.zones])
 
-  return <div ref={el} style={{ height }} className="w-full overflow-hidden rounded-2xl" />
+  // Controls (incl. the required OSM attribution) are lifted above any bottom sheet via --inset.
+  return <div ref={el} style={{ height, ['--inset' as string]: `${inset}px` }} className={`gr-map w-full overflow-hidden ${rounded ? 'rounded-3xl' : ''}`} />
 }
