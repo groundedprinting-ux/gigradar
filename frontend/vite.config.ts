@@ -32,7 +32,7 @@ export default defineConfig({
       workbox: {
         // App shell only. Map tiles are deliberately NOT cached (OSM tile policy forbids offline
         // tile storage); API data is kept offline in IndexedDB by the app itself.
-        globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}'],
+        globPatterns: ['**/*.{js,mjs,css,html,png,svg,webmanifest,woff2}'],
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [],

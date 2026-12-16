@@ -1,12 +1,16 @@
 import * as maplibregl from 'maplibre-gl'
 import type { GeoJSONSource, Map as MLMap, StyleSpecification } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import { useEffect, useRef, useState } from 'react'
 import { distKm } from '../lib/geo'
 import { isOpen } from '../lib/hours'
 import { scoreColor, scoreWord } from '../lib/scoring'
 import { useApp } from '../lib/store'
 import type { Cell, Zone } from '../lib/types'
+
+// The bundler must ship MapLibre's worker as its own file; point MapLibre at it explicitly.
+maplibregl.setWorkerUrl(workerUrl)
 
 export interface Layers { heat: boolean; restaurants: boolean; openOnly: boolean; shopping: boolean; zones: boolean; closures: boolean; places: boolean }
 export const DEFAULT_LAYERS: Layers = { heat: true, restaurants: false, openOnly: false, shopping: true, zones: true, closures: true, places: false }
