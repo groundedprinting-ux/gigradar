@@ -46,12 +46,14 @@ export default function Cities({ go }: { go: (tab: string) => void }) {
   const rows = useMemo<CityRow[]>(() => {
     if (!area || !base || !settings) return []
     const avoid = new Set([...prefs].filter(([, s]) => s === 'avoid').map(([id]) => id))
-    const model = new AreaModel(area, CITY_MI, historyModel, avoid)
-    const top = (lat: number, lon: number, at: Date) => {
-      const cs = model.score({ center: { lat, lon }, at, weights: settings.weights }).filter((c) => c.confidence >= 35).map((c) => c.score).sort((a, b) => b - a)
+    // Score the whole region once so every city is graded on the same scale.
+    const model = new AreaModel(area, RANGE_MI + CITY_MI, historyModel, avoid)
+    const cellsNow = model.score({ center: base, at: now, weights: settings.weights })
+    const cellsDinner = model.score({ center: base, at: dinnerTime(now), weights: settings.weights })
+    const top = (cells: typeof cellsNow, lat: number, lon: number) => {
+      const cs = cells.filter((c) => c.confidence >= 35 && distKm(lat, lon, c.lat, c.lon) <= CITY_MI * KM_PER_MI).map((c) => c.score).sort((a, b) => b - a)
       return cs.length ? Math.round(cs.slice(0, 3).reduce((a, b) => a + b, 0) / Math.min(3, cs.length)) : 0
     }
-    const dinner = dinnerTime(now)
     const seen = new Set<string>()
     return area.pois.filter((p) => p.kind === 'place' && p.name).flatMap((p) => {
       const name = p.name!
@@ -62,7 +64,7 @@ export default function Cities({ go }: { go: (tab: string) => void }) {
       if (food.length < 5) return []
       const states = food.map((f) => isOpen(f, now))
       const pop = p.population ? Number(String(p.population).replace(/[^0-9]/g, '')) || null : null
-      return [{ p, name, mi, now: top(p.lat, p.lon, now), dinner: top(p.lat, p.lon, dinner), restaurants: food.length,
+      return [{ p, name, mi, now: top(cellsNow, p.lat, p.lon), dinner: top(cellsDinner, p.lat, p.lon), restaurants: food.length,
         openNow: states.filter((x) => x === true).length, withHours: states.filter((x) => x !== null).length, pop }]
     })
   }, [area, base, settings, historyModel, now, prefs])
