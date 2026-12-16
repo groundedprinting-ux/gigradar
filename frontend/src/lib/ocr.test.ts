@@ -92,3 +92,11 @@ describe('image prep', () => {
     expect([dark[0], dark[4], dark[8], dark[12]]).toEqual([255, 0, 255, 0])
   })
 })
+
+describe('date vs range', () => {
+  it('does not mistake "Dec 16 - 12:15 PM" for a date range', () => {
+    const p = parseScreenshot('Trip details\nWed, Dec 16 - 12:15 PM\nPickup McDonald\'s\nFare $5.21\nTip $4.00\nYour earnings $9.21', { taken })
+    expect(p.kind).toBe('order')
+    expect((p as ParsedOrder).ts).toBe('2026-12-16T12:15')
+  })
+})

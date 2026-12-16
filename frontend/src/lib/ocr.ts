@@ -119,7 +119,7 @@ export function parseScreenshot(rawText: string, opts: { taken?: Date; known?: P
   const lower = text.toLowerCase()
 
   // ---- weekly / daily summary?
-  const range = text.match(new RegExp(`\\b(${MONTHS.join('|')})[a-z]*\\.?\\s+(\\d{1,2})\\s*[-–—]\\s*(?:(${MONTHS.join('|')})[a-z]*\\.?\\s+)?(\\d{1,2})`, 'i'))
+  const range = text.match(new RegExp(`\\b(${MONTHS.join('|')})[a-z]*\\.?\\s+(\\d{1,2})\\s*[-–—]\\s*(?:(${MONTHS.join('|')})[a-z]*\\.?\\s+)?(\\d{1,2})(?![\\d:])`, 'i'))
   const count = text.match(/(\d{1,3})\s*(?:deliveries|delivery|trips|orders)\b/i) ?? text.match(/(?:deliveries|trips|orders)\s*[:\-]?\s*(\d{1,3})\b/i)
   const looksWeekly = !!range || /weekly|this week|last week|daily summary|dash summary|earnings summary|week of/i.test(lower) || (!!count && Number(count[1]) > 1)
   if (looksWeekly) {
