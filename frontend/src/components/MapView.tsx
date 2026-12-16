@@ -85,14 +85,14 @@ export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focu
       const empty = fc([])
       for (const id of ['gr-cells', 'gr-radius', 'gr-food', 'gr-shop', 'gr-places']) m.addSource(id, { type: 'geojson', data: empty })
       m.addLayer({ id: 'gr-radius', type: 'line', source: 'gr-radius', paint: { 'line-color': '#ffffff', 'line-opacity': 0.25, 'line-width': 1.2, 'line-dasharray': [2, 3] } })
-      m.addLayer({ id: 'gr-heat', type: 'heatmap', source: 'gr-cells', maxzoom: 17, paint: {
-        'heatmap-weight': ['get', 'w'],
-        'heatmap-intensity': 0.85,
-        'heatmap-radius': 30,
-        'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 9, 0.9, 15, 0.75, 17, 0.5],
-        'heatmap-color': ['interpolate', ['linear'], ['heatmap-density'], 0, 'rgba(0,0,0,0)', 0.08, 'rgba(34,197,94,0.30)', 0.3, 'rgba(34,197,94,0.55)', 0.5, 'rgba(234,179,8,0.65)', 0.72, 'rgba(249,115,22,0.75)', 0.9, 'rgba(239,68,68,0.85)', 1, 'rgba(255,99,99,0.92)'],
+      // Soft glow per zone, coloured by its own score (not by how many zones overlap).
+      m.addLayer({ id: 'gr-heat', type: 'circle', source: 'gr-cells', filter: ['!=', ['get', 'gray'], true], layout: { 'circle-sort-key': ['get', 's'] }, paint: {
+        'circle-color': ['step', ['get', 's'], '#22c55e', 40, '#eab308', 60, '#f97316', 75, '#ef4444'],
+        'circle-radius': 20, 'circle-blur': 0.85,
+        'circle-opacity': ['interpolate', ['linear'], ['get', 's'], 20, 0.18, 50, 0.32, 75, 0.48, 100, 0.6],
+        'circle-pitch-alignment': 'map',
       } })
-      m.addLayer({ id: 'gr-gray', type: 'circle', source: 'gr-cells', filter: ['==', ['get', 'gray'], true], paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 4, 15, 18], 'circle-color': '#6b7280', 'circle-opacity': 0.25, 'circle-blur': 0.8 } })
+      m.addLayer({ id: 'gr-gray', type: 'circle', source: 'gr-cells', filter: ['==', ['get', 'gray'], true], paint: { 'circle-radius': 14, 'circle-color': '#6b7280', 'circle-opacity': 0.18, 'circle-blur': 0.85 } })
       m.addLayer({ id: 'gr-places', type: 'circle', source: 'gr-places', paint: { 'circle-radius': 3, 'circle-color': ['get', 'c'], 'circle-opacity': 0.8 } })
       m.addLayer({ id: 'gr-shop', type: 'circle', source: 'gr-shop', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3, 15, 7], 'circle-color': '#c084fc', 'circle-opacity': 0.25, 'circle-stroke-color': '#c084fc', 'circle-stroke-width': 1.5 } })
       m.addLayer({ id: 'gr-food', type: 'circle', source: 'gr-food', paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 2.5, 16, 6], 'circle-color': ['get', 'c'], 'circle-stroke-color': '#000', 'circle-stroke-width': 1 } })
@@ -144,13 +144,14 @@ export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focu
   useEffect(() => {
     if (!ready || !model || !loc) return
     const stepM = model.step * 111_000
-    const k = (1.15 * stepM) / (78_271.5 * Math.cos((loc.lat * Math.PI) / 180))
-    map.current!.setPaintProperty('gr-heat', 'heatmap-radius', ['interpolate', ['exponential', 2], ['zoom'], 8, Math.max(2, k * 256), 16, Math.min(600, k * 65536)])
+    const k = (0.95 * stepM) / (78_271.5 * Math.cos((loc.lat * Math.PI) / 180))
+    map.current!.setPaintProperty('gr-gray', 'circle-radius', ['interpolate', ['exponential', 2], ['zoom'], 8, Math.max(2, k * 256), 17, Math.min(1500, k * 131072)])
+    map.current!.setPaintProperty('gr-heat', 'circle-radius', ['interpolate', ['exponential', 2], ['zoom'], 8, Math.max(2, k * 256), 17, Math.min(1500, k * 131072)])
   }, [ready, model, loc?.lat.toFixed(1)]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!ready) return
-    const feats = layers.heat ? cells.map((c) => pt(c.lon, c.lat, { w: c.confidence < 35 ? 0 : Math.max(0, (c.score - 20) / 80) ** 1.35, gray: c.confidence < 35 })) : []
+    const feats = layers.heat ? cells.map((c) => pt(c.lon, c.lat, { s: c.score, gray: c.confidence < 35 })) : []
     src('gr-cells')?.setData(fc(feats))
   }, [ready, cells, layers.heat])
 
