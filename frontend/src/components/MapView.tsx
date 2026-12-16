@@ -13,7 +13,7 @@ import type { Cell, Zone } from '../lib/types'
 maplibregl.setWorkerUrl(workerUrl)
 
 export interface Layers { heat: boolean; restaurants: boolean; openOnly: boolean; shopping: boolean; zones: boolean; closures: boolean; places: boolean }
-export const DEFAULT_LAYERS: Layers = { heat: true, restaurants: false, openOnly: false, shopping: true, zones: true, closures: true, places: false }
+export const DEFAULT_LAYERS: Layers = { heat: true, restaurants: false, openOnly: false, shopping: false, zones: true, closures: true, places: false }
 
 // Free vector tiles, no key, no view limits (OpenFreeMap). Raster OSM is only a fallback.
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/dark'
@@ -67,7 +67,7 @@ export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focu
   useEffect(() => {
     if (!el.current || map.current) return
     const m = new maplibregl.Map({
-      container: el.current, style: STYLE_URL, center: [loc?.lon ?? -117.435, loc?.lat ?? 34.092], zoom: 12,
+      container: el.current, style: STYLE_URL, center: [loc?.lon ?? -117.435, loc?.lat ?? 34.092], zoom: 11.6,
       attributionControl: { compact: true }, pitchWithRotate: true, maxPitch: 65, fadeDuration: 150,
     })
     let fellBack = false
@@ -88,8 +88,8 @@ export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focu
       // Soft glow per zone, coloured by its own score (not by how many zones overlap).
       m.addLayer({ id: 'gr-heat', type: 'circle', source: 'gr-cells', filter: ['!=', ['get', 'gray'], true], layout: { 'circle-sort-key': ['get', 's'] }, paint: {
         'circle-color': ['step', ['get', 's'], '#22c55e', 40, '#eab308', 60, '#f97316', 75, '#ef4444'],
-        'circle-radius': 20, 'circle-blur': 0.85,
-        'circle-opacity': ['interpolate', ['linear'], ['zoom'], 13, ['interpolate', ['linear'], ['get', 's'], 20, 0.18, 50, 0.32, 75, 0.48, 100, 0.6], 16, ['interpolate', ['linear'], ['get', 's'], 20, 0.07, 50, 0.12, 75, 0.18, 100, 0.24]],
+        'circle-radius': 20, 'circle-blur': 1,
+        'circle-opacity': ['interpolate', ['linear'], ['zoom'], 13, ['interpolate', ['linear'], ['get', 's'], 20, 0.06, 50, 0.13, 75, 0.24, 100, 0.34], 16, ['interpolate', ['linear'], ['get', 's'], 20, 0.03, 50, 0.06, 75, 0.1, 100, 0.14]],
         'circle-pitch-alignment': 'map',
       } })
       m.addLayer({ id: 'gr-gray', type: 'circle', source: 'gr-cells', filter: ['==', ['get', 'gray'], true], paint: { 'circle-radius': 14, 'circle-color': '#6b7280', 'circle-opacity': 0.18, 'circle-blur': 0.85 } })
@@ -144,7 +144,7 @@ export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focu
   useEffect(() => {
     if (!ready || !model || !loc) return
     const stepM = model.step * 111_000
-    const k = (0.95 * stepM) / (78_271.5 * Math.cos((loc.lat * Math.PI) / 180))
+    const k = (1.7 * stepM) / (78_271.5 * Math.cos((loc.lat * Math.PI) / 180))
     map.current!.setPaintProperty('gr-gray', 'circle-radius', ['interpolate', ['exponential', 2], ['zoom'], 8, Math.max(2, k * 256), 17, Math.min(1500, k * 131072)])
     map.current!.setPaintProperty('gr-heat', 'circle-radius', ['interpolate', ['exponential', 2], ['zoom'], 8, Math.max(2, k * 256), 17, Math.min(1500, k * 131072)])
   }, [ready, model, loc?.lat.toFixed(1)]) // eslint-disable-line react-hooks/exhaustive-deps
