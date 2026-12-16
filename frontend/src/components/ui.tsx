@@ -3,10 +3,10 @@ import { scoreColor, scoreWord } from '../lib/scoring'
 
 export function Card({ title, right, children, className = '' }: { title?: ReactNode; right?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={`rounded-3xl bg-charcoal p-4 ${className}`}>
+    <section className={`border-t border-white/[.08] pt-4 pb-2 ${className}`}>
       {(title || right) && (
         <header className="mb-3 flex items-center justify-between gap-2">
-          {title && <h2 className="text-[17px] font-bold tracking-tight text-white">{title}</h2>}
+          {title && <h2 className="text-[13px] font-medium text-white/45">{title}</h2>}
           {right}
         </header>
       )}
@@ -16,11 +16,11 @@ export function Card({ title, right, children, className = '' }: { title?: React
 }
 
 export function Stat({ label, value, sub, tone }: { label: string; value: ReactNode; sub?: ReactNode; tone?: 'good' | 'warn' | 'bad' }) {
-  const c = tone === 'good' ? 'text-accent' : tone === 'warn' ? 'text-yellow-400' : tone === 'bad' ? 'text-red-400' : 'text-white'
+  const c = tone === 'good' ? 'text-white' : tone === 'warn' ? 'text-yellow-400' : tone === 'bad' ? 'text-red-400' : 'text-white'
   return (
-    <div className="min-w-0 rounded-2xl bg-surface p-3">
-      <div className="text-xs font-medium text-white/50">{label}</div>
-      <div className={`truncate text-[22px] font-extrabold tracking-tight tabular-nums ${c}`}>{value}</div>
+    <div className="min-w-0 py-1">
+      <div className="text-[12px] text-white/45">{label}</div>
+      <div className={`truncate text-[26px] font-light tracking-[-0.02em] tabular-nums ${c}`}>{value}</div>
       {sub && <div className="truncate text-xs text-white/40">{sub}</div>}
     </div>
   )
@@ -42,7 +42,7 @@ export function ScoreRing({ score, confidence, size = 88 }: { score: number; con
 export function ScorePill({ score, confidence }: { score: number; confidence: number }) {
   const col = scoreColor(score, confidence)
   return (
-    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold" style={{ background: `${col}24`, color: col }}>
+    <span className="inline-flex shrink-0 items-center gap-1.5 text-[13px] tabular-nums text-white/80">
       <span className="h-2 w-2 rounded-full" style={{ background: col }} />
       {score} · {scoreWord(score, confidence)}
     </span>
@@ -52,21 +52,21 @@ export function ScorePill({ score, confidence }: { score: number; confidence: nu
 export function Btn({ children, onClick, kind = 'primary', className = '', type = 'button', disabled }: {
   children: ReactNode; onClick?: () => void; kind?: 'primary' | 'ghost' | 'danger' | 'accent'; className?: string; type?: 'button' | 'submit'; disabled?: boolean
 }) {
-  const k = { primary: 'bg-white text-black active:bg-white/80', accent: 'bg-accent text-black active:brightness-90', danger: 'bg-red-500/15 text-red-300 active:bg-red-500/25', ghost: 'bg-raised text-white active:bg-white/15' }[kind]
-  return <button type={type} disabled={disabled} onClick={onClick} className={`min-h-11 rounded-2xl px-4 py-2.5 text-[15px] font-bold transition disabled:opacity-40 ${k} ${className}`}>{children}</button>
+  const k = { primary: 'bg-white text-black active:bg-white/80', accent: 'bg-white text-black active:bg-white/80', danger: 'bg-transparent text-red-400 ring-1 ring-red-400/30 active:bg-red-500/10', ghost: 'bg-white/[.07] text-white active:bg-white/15' }[kind]
+  return <button type={type} disabled={disabled} onClick={onClick} className={`min-h-11 rounded-xl px-4 py-2.5 text-[15px] font-medium transition disabled:opacity-40 ${k} ${className}`}>{children}</button>
 }
 
 export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-xs font-semibold text-white/55">{label}</span>
+      <span className="mb-1.5 block text-[12px] text-white/45">{label}</span>
       {children}
       {hint && <span className="mt-1 block text-[11px] text-white/35">{hint}</span>}
     </label>
   )
 }
 
-export const inputCls = 'w-full min-h-11 rounded-2xl border border-transparent bg-surface px-3.5 py-2.5 text-base text-white placeholder:text-white/25 outline-none focus:border-accent/60'
+export const inputCls = 'w-full min-h-11 rounded-xl border border-transparent bg-white/[.06] px-3.5 py-2.5 text-base text-white placeholder:text-white/25 outline-none focus:bg-white/[.1]'
 
 export function NumInput({ value, onChange, step = 'any', min, placeholder }: { value: number | '' | null | undefined; onChange: (v: number | '') => void; step?: string; min?: number; placeholder?: string }) {
   return <input className={inputCls} type="number" inputMode="decimal" step={step} min={min} placeholder={placeholder} value={value ?? ''}
@@ -75,18 +75,18 @@ export function NumInput({ value, onChange, step = 'any', min, placeholder }: { 
 
 export function Segmented<T extends string | number>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
   return (
-    <div className="flex flex-wrap gap-1 rounded-2xl bg-surface p-1">
+    <div className="no-scrollbar flex gap-5 overflow-x-auto border-b border-white/[.08]">
       {options.map((o) => (
         <button key={String(o.value)} onClick={() => onChange(o.value)}
-          className={`min-h-9 flex-1 rounded-xl px-2.5 py-1.5 text-sm font-semibold transition ${o.value === value ? 'bg-white text-black shadow' : 'text-white/60'}`}>{o.label}</button>
+          className={`-mb-px min-h-11 shrink-0 border-b-2 py-2 text-[15px] transition ${o.value === value ? 'border-white text-white' : 'border-transparent text-white/40'}`}>{o.label}</button>
       ))}
     </div>
   )
 }
 
 export function Badge({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'neutral' | 'good' | 'warn' | 'bad' }) {
-  const c = { neutral: 'bg-white/8 text-white/65', good: 'bg-accent/15 text-accent', warn: 'bg-yellow-500/15 text-yellow-300', bad: 'bg-red-500/15 text-red-300' }[tone]
-  return <span className={`inline-block rounded-lg px-2 py-0.5 text-[11px] font-semibold ${c}`}>{children}</span>
+  const c = { neutral: 'text-white/40', good: 'text-white/70', warn: 'text-white/40', bad: 'text-red-400' }[tone]
+  return <span className={`inline-block text-[12px] ${c}`}>{children}</span>
 }
 
 export function Estimate() {

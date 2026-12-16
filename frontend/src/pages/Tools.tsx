@@ -16,7 +16,7 @@ export default function Tools() {
         {current && <div className="mb-3 flex items-center justify-between text-sm"><span className="text-white/60">Your area now</span><ScorePill score={current.score} confidence={current.confidence} /></div>}
         <ul className="space-y-3">
           {advice.map((a) => (
-            <li key={a.zone.id} className="rounded-xl bg-black/60 p-3">
+            <li key={a.zone.id} className="border-b border-white/[.06] py-3.5">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="truncate font-semibold">#{a.zone.rank} {a.zone.label}</div>

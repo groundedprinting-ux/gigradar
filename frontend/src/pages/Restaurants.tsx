@@ -74,9 +74,9 @@ export default function Restaurants() {
           <input className={inputCls} placeholder="Search name, cuisine, brand" value={q} onChange={(e) => setQ(e.target.value)} />
           <Segmented value={filter} onChange={setFilter} options={[{ value: 'all', label: 'All' }, { value: 'open', label: 'Open now' }, { value: 'fav', label: 'Favorites' }, { value: 'avoid', label: 'Avoided' }]} />
           <p className="text-[11px] text-white/40">{rows.length} restaurants in range · {withHours} have published hours in OpenStreetMap. Opportunity is a prediction; GigRadar cannot see whether a restaurant has orders right now.</p>
-          <ul className="space-y-2">
+          <ul className="space-y-0">
             {shown.slice(0, limit).map((r) => (
-              <li key={r.p.id} className="rounded-xl border border-white/10 bg-charcoal p-3">
+              <li key={r.p.id} className="border-b border-white/[.06] py-3.5">
                 <div className="flex items-start gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-sm font-bold" style={{ background: `${scoreColor(r.opp, r.conf)}26`, color: scoreColor(r.opp, r.conf) }}>{r.opp}</div>
                   <div className="min-w-0 flex-1">

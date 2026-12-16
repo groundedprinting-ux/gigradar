@@ -50,9 +50,9 @@ function Shell() {
   return (
     <div className="min-h-dvh">
       {tab === 'home' ? <Home go={go} /> : (
-        <div key={tab} className="rise mx-auto max-w-3xl px-4 pb-28" style={{ paddingTop: 'calc(env(safe-area-inset-top) + 14px)' }}>
+        <div key={tab} className="rise mx-auto max-w-3xl px-5 pb-24" style={{ paddingTop: 'calc(env(safe-area-inset-top) + 14px)' }}>
           <header className="mb-4 flex items-end justify-between">
-            <h1 className="text-[32px] font-black leading-none tracking-tight">{TITLES[tab]}</h1>
+            <h1 className="text-[30px] font-extralight leading-none tracking-[-0.02em]">{TITLES[tab]}</h1>
             {!online && <span className="rounded-full bg-red-500/15 px-2.5 py-1 text-xs font-semibold text-red-300">Offline</span>}
           </header>
           {tab === 'schedule' && <Schedule />}
@@ -61,14 +61,13 @@ function Shell() {
           {tab === 'more' && <More />}
         </div>
       )}
-      <nav className="glass fixed inset-x-0 bottom-0 z-[1000] !border-x-0 !border-b-0" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
-        <div className="mx-auto flex h-16 max-w-3xl">
+      <nav className="fixed inset-x-0 bottom-0 z-[1000] border-t border-white/[.06] bg-black" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+        <div className="mx-auto flex h-14 max-w-3xl">
           {TABS.map(({ id, label, icon: Icon }) => {
             const on = tab === id
             return (
-              <button key={id} onClick={() => go(id)} aria-current={on ? 'page' : undefined} className="flex flex-1 flex-col items-center justify-center gap-1">
-                <span className={`flex h-8 w-14 items-center justify-center rounded-full transition ${on ? 'bg-white/12' : ''}`}><Icon size={22} strokeWidth={on ? 2.5 : 1.8} className={on ? 'text-white' : 'text-white/45'} /></span>
-                <span className={`text-[11px] font-semibold ${on ? 'text-white' : 'text-white/45'}`}>{label}</span>
+              <button key={id} onClick={() => go(id)} aria-label={label} aria-current={on ? 'page' : undefined} className="flex flex-1 items-center justify-center">
+                <Icon size={23} strokeWidth={1.6} className={`transition ${on ? 'text-white' : 'text-white/35'}`} />
               </button>
             )
           })}

@@ -57,7 +57,7 @@ export default function Schedule() {
         </div>
         <p className="mt-1 text-[11px] text-white/40">White outline = recommended {MODE_LABEL[mode].toLowerCase()} hours. Tap a cell for details.</p>
         {pick && (
-          <div className="mt-3 rounded-xl bg-black p-3 text-sm">
+          <div className="mt-3 border-t border-white/[.06] pt-3 text-sm">
             <div className="font-semibold">{dayIdx === 0 ? 'Today' : DAY[pick.dow]} {hourLabel(pick.hour)} · {MEAL_LABEL[pick.meal]} · demand {pick.demand} (confidence {pick.confidence}%)</div>
             {pick.holiday && <div className="text-xs text-yellow-300">{pick.holiday}</div>}
             <ul className="mt-1 text-xs text-white/60">{pick.factors.map((f) => <li key={f.key}>{f.label}: {f.score == null ? 'n/a' : Math.round(f.score)}{f.note ? ` — ${f.note}` : ''}</li>)}</ul>
@@ -70,13 +70,13 @@ export default function Schedule() {
       <Card title={`Recommended ${MODE_LABEL[mode].toLowerCase()} plan`} right={<Estimate />}>
         <ul className="space-y-3">
           {plans.map((p, i) => (
-            <li key={i} className="rounded-xl bg-black/60 p-3">
+            <li key={i} className="border-b border-white/[.06] py-3.5">
               <div className="flex items-center justify-between">
                 <span className="font-semibold">{i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : p.date.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}</span>
                 <span className="text-xs text-white/50">{p.totalHours} h · est. {money(p.estEarnings, 0)}</span>
               </div>
               <div className="mt-1 flex flex-wrap gap-1.5">
-                {p.blocks.map((b) => <span key={b.start} className="rounded-lg bg-white px-2 py-1 text-xs font-semibold text-black">{hourLabel(b.start)}–{hourLabel(b.end)} · {Math.round(b.avg)}</span>)}
+                {p.blocks.map((b) => <span key={b.start} className="rounded-md bg-white/10 px-2 py-1 text-[13px] tabular-nums text-white">{hourLabel(b.start)}–{hourLabel(b.end)} · {Math.round(b.avg)}</span>)}
               </div>
               {p.breaks.map((br) => <div key={br.start} className="mt-1 text-xs text-white/55">☕ {hourLabel(br.start)}–{hourLabel(br.end)}: {br.reason}</div>)}
               {i === 0 && where.map((w) => <div key={w} className="mt-1 text-xs text-blue-300">📍 {w}</div>)}
