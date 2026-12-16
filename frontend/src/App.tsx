@@ -1,5 +1,6 @@
 import { Building2, CalendarClock, DollarSign, Map, MoreHorizontal, Utensils } from 'lucide-react'
 import { useState } from 'react'
+import Account from './components/Account'
 import { Btn, inputCls, Segmented } from './components/ui'
 import { setToken } from './lib/api'
 import { AppProvider, useApp } from './lib/store'
@@ -38,8 +39,8 @@ function More() {
   const [view, setView] = useState<'tools' | 'settings'>('tools')
   return (
     <div className="space-y-4">
-      <Segmented value={view} onChange={setView} options={[{ value: 'tools', label: 'Order & move tools' }, { value: 'settings', label: 'Settings' }]} />
-      {view === 'tools' ? <Tools /> : <SettingsPage />}
+      <Segmented value={view} onChange={setView} options={[{ value: 'tools', label: 'Order & move tools' }, { value: 'settings', label: 'Account & settings' }]} />
+      {view === 'tools' ? <Tools /> : <><Account /><SettingsPage /></>}
     </div>
   )
 }

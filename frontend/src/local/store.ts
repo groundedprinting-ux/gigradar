@@ -21,32 +21,66 @@ export async function save(key: string, value: unknown): Promise<void> {
   await set(key, value, data)
 }
 
-/** Rows with auto-increment ids, kept as one array per table (personal-scale data). */
-export async function table<T extends { id?: number }>(name: string): Promise<T[]> {
-  return load<T[]>(`t:${name}`, [])
+/**
+ * Rows kept as one array per table (personal-scale data). Every row carries a permanent `uid`
+ * and an `updated_at` (ms) so it can be synced to the user's account; deletions leave a tombstone.
+ */
+export interface Synced { id?: number; uid?: string; updated_at?: number }
+export const newUid = () => (crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`)
+
+const listeners = new Set<() => void>()
+/** Called after any local change (used to trigger a background sync). */
+export const onLocalChange = (fn: () => void) => { listeners.add(fn); return () => listeners.delete(fn) }
+const changed = () => listeners.forEach((f) => { try { f() } catch { /* ignore */ } })
+
+export async function table<T extends Synced>(name: string): Promise<T[]> {
+  const rows = await load<T[]>(`t:${name}`, [])
+  // Older rows (before sync existed) get their uid lazily.
+  if (rows.some((r) => !r.uid)) {
+    for (const r of rows) { r.uid ??= newUid(); r.updated_at ??= Date.now() }
+    await save(`t:${name}`, rows)
+  }
+  return rows
 }
-export async function insert<T extends { id?: number }>(name: string, row: T): Promise<number> {
+export async function insert<T extends Synced>(name: string, row: T): Promise<number> {
   const rows = await table<T>(name)
   const id = (await load<number>(`seq:${name}`, 0)) + 1
-  rows.push({ ...row, id })
+  rows.push({ ...row, id, uid: row.uid ?? newUid(), updated_at: Date.now() })
   await save(`t:${name}`, rows)
   await save(`seq:${name}`, id)
+  changed()
   return id
 }
-export async function insertMany<T extends { id?: number }>(name: string, list: T[]): Promise<void> {
+export async function insertMany<T extends Synced>(name: string, list: T[]): Promise<void> {
   const rows = await table<T>(name)
   let id = await load<number>(`seq:${name}`, 0)
-  for (const r of list) rows.push({ ...r, id: ++id })
+  for (const r of list) rows.push({ ...r, id: ++id, uid: r.uid ?? newUid(), updated_at: r.updated_at ?? Date.now() })
   await save(`t:${name}`, rows)
   await save(`seq:${name}`, id)
+  changed()
 }
-export async function updateRow<T extends { id?: number }>(name: string, id: number, row: T): Promise<void> {
+export async function updateRow<T extends Synced>(name: string, id: number, row: T): Promise<void> {
   const rows = await table<T>(name)
-  await save(`t:${name}`, rows.map((r) => (r.id === id ? { ...row, id } : r)))
+  await save(`t:${name}`, rows.map((r) => (r.id === id ? { ...row, id, uid: r.uid, updated_at: Date.now() } : r)))
+  changed()
 }
 export async function removeRow(name: string, id: number): Promise<void> {
-  const rows = await table<{ id?: number }>(name)
+  const rows = await table<Synced>(name)
+  const gone = rows.find((r) => r.id === id)
   await save(`t:${name}`, rows.filter((r) => r.id !== id))
+  if (gone?.uid) await addTombstone(name, gone.uid)
+  changed()
+}
+export async function addTombstone(name: string, uid: string) {
+  const t = await load<Record<string, number>>(`del:${name}`, {})
+  t[uid] = Date.now()
+  await save(`del:${name}`, t)
+}
+/** Settings/prefs saves also count as changes to sync. */
+export async function saveSynced(key: string, value: unknown) {
+  await save(key, value)
+  await save(`mtime:${key}`, Date.now())
+  changed()
 }
 
 // ----------------------------------------------------------------- cache with TTL + stale fallback
@@ -70,8 +104,12 @@ export async function cacheIndexAdd(prefix: string, key: string) {
 
 export async function wipe(scope: 'history' | 'all') {
   const { clear } = await import('idb-keyval')
-  if (scope === 'all') { await clear(data); await clear(cache); return }
-  for (const t of ['shifts', 'deliveries']) { await save(`t:${t}`, []) }
+  if (scope === 'all') { await clear(data); await clear(cache); changed(); return }
+  for (const t of ['shifts', 'deliveries']) {
+    for (const r of await table<Synced>(t)) if (r.uid) await addTombstone(t, r.uid)
+    await save(`t:${t}`, [])
+  }
+  changed()
 }
 
 /** Ask the browser not to evict our data (important on iPhone; works best once installed to Home Screen). */

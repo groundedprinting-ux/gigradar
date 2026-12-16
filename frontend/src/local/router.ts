@@ -1,7 +1,7 @@
 /** Phone-only mode: answers the app's /api/* calls on the device, with no server. */
 import type { Delivery, LocalEvent, Settings, Shift } from '../lib/types'
 import * as src from './sources'
-import { DEFAULT_SETTINGS, insert, insertMany, load, removeRow, save, table, updateRow, wipe } from './store'
+import { DEFAULT_SETTINGS, insert, insertMany, load, removeRow, saveSynced, table, updateRow, wipe } from './store'
 import * as tr from './tracker'
 
 export class LocalError extends Error { constructor(public status: number, msg: string) { super(msg) } }
@@ -25,7 +25,7 @@ export async function localApi(method: string, path: string, body?: unknown): Pr
   try {
     if (p === '/api/health') return { ok: true, mode: 'phone' }
     if (p === '/api/settings') {
-      if (method === 'PUT') { const cur = await getSettings(); const next = { ...cur }; for (const [k, v] of Object.entries(body as object)) if (k in DEFAULT_SETTINGS) (next as Record<string, unknown>)[k] = v; await save('settings', next); return next }
+      if (method === 'PUT') { const cur = await getSettings(); const next = { ...cur }; for (const [k, v] of Object.entries(body as object)) if (k in DEFAULT_SETTINGS) (next as Record<string, unknown>)[k] = v; await saveSynced('settings', next); return next }
       return getSettings()
     }
     if (p === '/api/area') {
@@ -62,7 +62,7 @@ export async function localApi(method: string, path: string, body?: unknown): Pr
         if (b.status !== 'favorite' && b.status !== 'avoid') throw new LocalError(422, 'status must be favorite or avoid')
         prefs[id] = { osm_id: id, name: b.name, status: b.status }
       } else delete prefs[id]
-      await save('prefs', prefs); return { ok: true }
+      await saveSynced('prefs', prefs); return { ok: true }
     }
 
     if (seg[1] === 'events') {
@@ -110,8 +110,8 @@ export async function localFile(path: string): Promise<Blob> {
 export async function restoreBackup(text: string): Promise<string> {
   const d = JSON.parse(text)
   if (d.app !== 'GigRadar') throw new Error('Not a GigRadar backup file')
-  if (d.settings) await save('settings', d.settings)
-  for (const t of ['shifts', 'deliveries', 'events']) if (Array.isArray(d[t])) await insertMany(t, d[t].map(({ id: _id, ...r }: { id?: number }) => r))
-  if (d.prefs) await save('prefs', d.prefs)
+  if (d.settings) await saveSynced('settings', d.settings)
+  for (const t of ['shifts', 'deliveries', 'events']) if (Array.isArray(d[t])) { const have = new Set((await table<{ uid?: string }>(t)).map((r) => r.uid)); await insertMany(t, d[t].filter((r: { uid?: string }) => !r.uid || !have.has(r.uid)).map(({ id: _id, ...r }: { id?: number }) => r)) }
+  if (d.prefs) await saveSynced('prefs', d.prefs)
   return `Restored ${d.shifts?.length ?? 0} shifts and ${d.deliveries?.length ?? 0} deliveries.`
 }

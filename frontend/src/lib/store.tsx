@@ -27,6 +27,8 @@ interface AppState {
   history: History | null
   historyModel: HistoryModel
   reloadHistory: () => Promise<void>
+  reloadAll: () => Promise<void>
+  syncState: { at: number | null; error: string | null; signedIn: boolean }
   prefs: Map<string, 'favorite' | 'avoid'>
   setPref: (id: string, name: string | undefined, status: 'favorite' | 'avoid' | null) => Promise<void>
   model: AreaModel | null
@@ -84,6 +86,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (s) setHistory(s.value)
     }
   }, [handleErr])
+
+  // Reload everything from storage (after an account sync pulled changes from another device).
+  const reloadAll = useCallback(async () => {
+    try { const st = await api.get<Settings>('/api/settings'); setSettings(st); snapshot.save('settings', st) } catch (e) { handleErr(e) }
+    try {
+      const p = await api.get<{ osm_id: string; status: 'favorite' | 'avoid' }[]>('/api/restaurants/prefs')
+      setPrefs(new Map(p.map((x) => [x.osm_id, x.status])))
+    } catch (e) { handleErr(e) }
+    await reloadHistory()
+  }, [handleErr, reloadHistory])
+
+  const [syncState, setSyncState] = useState<{ at: number | null; error: string | null; signedIn: boolean }>({ at: null, error: null, signedIn: false })
+  useEffect(() => {
+    if (!LOCAL) return
+    let stop: (() => void) | undefined
+    ;(async () => {
+      const { getSession, startAutoSync, supa } = await import('../local/sync')
+      const s = await supa()
+      if (!s) return
+      const refresh = async () => { const ok = !!(await getSession()); setSyncState((x) => ({ ...x, signedIn: ok })) }
+      await refresh()
+      s.auth.onAuthStateChange(() => { refresh() })
+      stop = startAutoSync((r) => {
+        if (r instanceof Error) setSyncState((x) => ({ ...x, error: r.message }))
+        else { setSyncState((x) => ({ ...x, at: r.at, error: null })); if (r.pulled) reloadAll() }
+      })
+    })()
+    return () => stop?.()
+  }, [reloadAll])
 
   useEffect(() => {
     ;(async () => {
@@ -240,7 +271,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const value: AppState = {
     settings, saveSettings, loc, setManualLocation, gps, enableGps, disableGps,
     area, areaOrigin, areaLoading, areaError, refreshArea,
-    history, historyModel, reloadHistory, prefs, setPref,
+    history, historyModel, reloadHistory, reloadAll, syncState, prefs, setPref,
     model, cells, zones, current, travel, baseRate, now, online, queued, authNeeded, setAuthNeeded, placeLabel, lockCity,
   }
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
