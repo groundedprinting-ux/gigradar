@@ -80,3 +80,15 @@ describe('screenshot parsing', () => {
     expect(p.ts.startsWith('2026-12-14')).toBe(true)
   })
 })
+
+describe('image prep', () => {
+  it('turns light-gray-on-white text black and flips dark screens', async () => {
+    const { binarize } = await import('./ocr')
+    const light = [255, 255, 255, 255, 150, 150, 150, 255, 255, 255, 255, 255] // white, gray text, white
+    binarize(light)
+    expect([light[0], light[4], light[8]]).toEqual([255, 0, 255])
+    const dark = [0, 0, 0, 255, 150, 150, 150, 255, 0, 0, 0, 255, 255, 255, 255, 255] // black bg, gray + white text
+    binarize(dark)
+    expect([dark[0], dark[4], dark[8], dark[12]]).toEqual([255, 0, 255, 0])
+  })
+})

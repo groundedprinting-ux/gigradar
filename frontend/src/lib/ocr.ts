@@ -181,17 +181,36 @@ export async function readImage(file: File, onProgress?: (p: number) => void): P
   return data.text
 }
 
-/** Phone screenshots read better at ~1.5× with a light-on-dark inversion handled by Tesseract itself. */
+/**
+ * Prepare a screenshot for OCR: scale small images up, flip dark-mode screens to dark-on-light,
+ * then push faint gray labels (dates, captions) to solid black so they aren't dropped.
+ */
 async function upscale(file: File): Promise<Blob> {
   try {
     const bmp = await createImageBitmap(file)
     const scale = bmp.width < 1000 ? 1.6 : 1
-    if (scale === 1) return file
     const c = document.createElement('canvas')
     c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale)
-    const ctx = c.getContext('2d')!
+    const ctx = c.getContext('2d', { willReadFrequently: true })!
     ctx.imageSmoothingQuality = 'high'
     ctx.drawImage(bmp, 0, 0, c.width, c.height)
+    const img = ctx.getImageData(0, 0, c.width, c.height)
+    binarize(img.data)
+    ctx.putImageData(img, 0, 0)
     return await new Promise((res) => c.toBlob((b) => res(b ?? file), 'image/png'))
   } catch { return file }
+}
+
+/** In-place: luminance → invert if the screen is mostly dark → threshold. Exported for tests. */
+export function binarize(px: Uint8ClampedArray | number[], threshold = 200): void {
+  let sum = 0
+  const n = px.length / 4
+  for (let i = 0; i < px.length; i += 4) sum += 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]
+  const dark = sum / n < 128
+  for (let i = 0; i < px.length; i += 4) {
+    let y = 0.299 * px[i] + 0.587 * px[i + 1] + 0.114 * px[i + 2]
+    if (dark) y = 255 - y
+    const v = y < threshold ? 0 : 255
+    px[i] = px[i + 1] = px[i + 2] = v
+  }
 }
