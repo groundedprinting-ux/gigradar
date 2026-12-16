@@ -1,5 +1,6 @@
 import { Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
+import ScreenshotImport from '../components/ScreenshotImport'
 import { Badge, Btn, Card, Field, inputCls, NumInput, Segmented, Stat } from '../components/ui'
 import { api, download, postOrQueue } from '../lib/api'
 import { distMi, money } from '../lib/geo'
@@ -96,6 +97,7 @@ export default function Earnings() {
   const s = stats?.[period]
   return (
     <div className="space-y-4">
+      <ScreenshotImport />
       <Card title="Summary" right={<Badge tone="good">your recorded data</Badge>}>
         <div className="mb-3"><Segmented value={period} onChange={setPeriod} options={[{ value: 'today', label: 'Today' }, { value: 'this_week', label: 'Week' }, { value: 'this_month', label: 'Month' }, { value: 'all_time', label: 'All' }]} /></div>
         {s ? <SummaryGrid s={s} /> : <p className="text-sm text-white/50">Server unreachable.</p>}
