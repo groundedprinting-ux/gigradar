@@ -251,11 +251,15 @@ export class AreaModel {
       if (picked.every((p) => distKm(p.lat, p.lon, c.lat, c.lon) >= minSepKm)) picked.push(c)
       if (picked.length >= n) break
     }
+    const used = new Set<string>()
     return picked.map((c, i) => {
       const rest = this.food.near(c.lat, c.lon, RESTAURANT_KM).sort((a, b) => a.km - b.km).map((x) => x.item)
       const shop = this.shopping.near(c.lat, c.lon, 0.8).sort((a, b) => a.km - b.km)[0]?.item
       const named = rest.filter((r) => r.name).slice(0, 2).map((r) => r.name)
-      const label = shop?.name ? `Near ${shop.name}` : named.length ? `${named.join(' / ')} area` : `Zone ${i + 1}`
+      let label = shop?.name ? `Near ${shop.name}` : named.length ? `${named.join(' / ')} area` : `Zone ${i + 1}`
+      if (used.has(label)) label = named[0] ? `${named[0]} area` : `${label} (${i + 1})`
+      if (used.has(label)) label = `${label} (${i + 1})`
+      used.add(label)
       return {
         ...c, rank: i + 1, label, restaurants: rest,
         parkingKnown: this.parking.near(c.lat, c.lon, 0.4).length > 0,

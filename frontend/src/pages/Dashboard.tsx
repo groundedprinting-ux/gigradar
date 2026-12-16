@@ -38,7 +38,7 @@ export default function Dashboard({ go }: { go: (tab: string) => void }) {
               <ul className="mt-1.5 space-y-0.5 text-xs text-white/70">{current.reasons.slice(0, 3).map((r) => <li key={r}>{r}</li>)}</ul>
             </div>
           </div>
-        ) : <p className="text-sm text-white/50">{areaLoading ? 'Loading nearby restaurants, weather and census data…' : 'No restaurants found in range yet — try a bigger radius or check data status below.'}</p>}
+        ) : <p className="text-sm text-white/50">{areaLoading ? 'Loading nearby restaurants, weather and census data… The first load can take up to a minute; after that it opens fast (data is saved on your phone for 24 h).' : 'No restaurants found in range yet — try a bigger radius or check data status below.'}</p>}
       </Card>
 
       <div className="grid gap-4 md:grid-cols-2">
