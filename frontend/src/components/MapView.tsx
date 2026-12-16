@@ -55,7 +55,7 @@ function zoneEl(z: Zone): HTMLElement {
 export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focus, inset = 0, recenter = 0 }: {
   layers?: Layers; height?: string; focus?: Zone | null; inset?: number; rounded?: boolean; recenter?: number
 }) {
-  const { loc, cells, zones, area, settings, now } = useApp()
+  const { loc, cells, zones, area, settings, now, model } = useApp()
   const el = useRef<HTMLDivElement>(null)
   const map = useRef<MLMap | null>(null)
   const [ready, setReady] = useState(false)
@@ -87,8 +87,8 @@ export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focu
       m.addLayer({ id: 'gr-radius', type: 'line', source: 'gr-radius', paint: { 'line-color': '#ffffff', 'line-opacity': 0.25, 'line-width': 1.2, 'line-dasharray': [2, 3] } })
       m.addLayer({ id: 'gr-heat', type: 'heatmap', source: 'gr-cells', maxzoom: 17, paint: {
         'heatmap-weight': ['get', 'w'],
-        'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 9, 1.4, 12, 2.2, 14, 2.8, 16, 3.2],
-        'heatmap-radius': ['interpolate', ['exponential', 2], ['zoom'], 9, 16, 11, 34, 12, 52, 13, 80, 14, 130, 16, 380],
+        'heatmap-intensity': 0.85,
+        'heatmap-radius': 30,
         'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 9, 0.9, 15, 0.75, 17, 0.5],
         'heatmap-color': ['interpolate', ['linear'], ['heatmap-density'], 0, 'rgba(0,0,0,0)', 0.08, 'rgba(34,197,94,0.30)', 0.3, 'rgba(34,197,94,0.55)', 0.5, 'rgba(234,179,8,0.65)', 0.72, 'rgba(249,115,22,0.75)', 0.9, 'rgba(239,68,68,0.85)', 1, 'rgba(255,99,99,0.92)'],
       } })
@@ -106,6 +106,8 @@ export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focu
         for (const c of cellsRef.current) { const d = distKm(e.lngLat.lat, e.lngLat.lng, c.lat, c.lon); if (d < bd) { bd = d; best = c } }
         if (best && bd < 1.5) new maplibregl.Popup({ maxWidth: '300px' }).setLngLat([best.lon, best.lat]).setHTML(cellPopup(best)).addTo(m)
       })
+      // Keep the credit line small: it stays tappable via the (i) button.
+      el.current?.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show')
       setReady(true)
     })
     map.current = m
@@ -137,6 +139,14 @@ export default function MapView({ layers = DEFAULT_LAYERS, height = '100%', focu
   useEffect(() => {
     if (ready && focus) map.current!.flyTo({ center: [focus.lon, focus.lat], zoom: 15.2, pitch: 55, bearing: -20, duration: 1600, essential: true })
   }, [focus, ready])
+
+  // Glow radius tracks the grid spacing in screen pixels at every zoom, so neighbouring zones blend into one smooth field.
+  useEffect(() => {
+    if (!ready || !model || !loc) return
+    const stepM = model.step * 111_000
+    const k = (1.15 * stepM) / (78_271.5 * Math.cos((loc.lat * Math.PI) / 180))
+    map.current!.setPaintProperty('gr-heat', 'heatmap-radius', ['interpolate', ['exponential', 2], ['zoom'], 8, Math.max(2, k * 256), 16, Math.min(600, k * 65536)])
+  }, [ready, model, loc?.lat.toFixed(1)]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!ready) return
