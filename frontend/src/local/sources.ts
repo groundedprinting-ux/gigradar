@@ -245,7 +245,7 @@ export function getTracts(bbox: number[]): Promise<Got<Tract[]>> {
 
 // ------------------------------------------------------------------ City boundaries (Census TIGERweb places)
 const PLACES = 'https://tigerweb.geo.census.gov/arcgis/rest/services/Census2020/Places_CouSub_ConCity_SubMCD/MapServer'
-export interface CityBoundary { name: string; geoid: string; kind: 'city' | 'community'; rings: number[][][]; bbox: number[] }
+export interface CityBoundary { name: string; geoid: string; kind: 'city' | 'community'; rings: number[][][]; bbox: number[]; nearest?: boolean }
 
 /** Even-odd ray casting over all rings (handles holes and multi-part cities). Rings are [lon, lat]. */
 export function inBoundary(b: CityBoundary, lat: number, lon: number): boolean {
@@ -265,22 +265,39 @@ export async function getCityBoundary(lat: number, lon: number): Promise<CityBou
     const b = e.data as CityBoundary
     if (e.expiresAt > Date.now() && inBoundary(b, lat, lon)) return b
   }
-  for (const [layer, kind] of [[4, 'city'], [5, 'community']] as const) {
+  const query = async (layer: number, extra: Record<string, string>) => {
     const q = new URLSearchParams({ geometry: `${lon},${lat}`, geometryType: 'esriGeometryPoint', inSR: '4326', outSR: '4326',
-      spatialRel: 'esriSpatialRelIntersects', outFields: 'NAME,BASENAME,GEOID', returnGeometry: 'true', maxAllowableOffset: '0.0003', geometryPrecision: '5', f: 'json' })
+      spatialRel: 'esriSpatialRelIntersects', outFields: 'NAME,BASENAME,GEOID', returnGeometry: 'true', maxAllowableOffset: '0.0003', geometryPrecision: '5', f: 'json', ...extra })
     const url = `${PLACES}/${layer}/query?${q}`
     let j: { features?: { attributes: Record<string, string>; geometry?: { rings: number[][][] } }[] }
     try { j = await (await http(url)).json() } catch { j = await jsonp(url) }
-    const f = j.features?.find((x) => x.geometry?.rings?.length)
-    if (!f) continue
+    return (j.features ?? []).filter((x) => x.geometry?.rings?.length)
+  }
+  const toBoundary = (f: { attributes: Record<string, string>; geometry?: { rings: number[][][] } }, kind: CityBoundary['kind']): CityBoundary => {
     const rings = f.geometry!.rings
     let s = 90, w = 180, n = -90, ea = -180
     for (const r of rings) for (const [x, y] of r) { s = Math.min(s, y); n = Math.max(n, y); w = Math.min(w, x); ea = Math.max(ea, x) }
-    const b: CityBoundary = { name: f.attributes.BASENAME || f.attributes.NAME, geoid: f.attributes.GEOID, kind, rings, bbox: [s, w, n, ea] }
+    return { name: f.attributes.BASENAME || f.attributes.NAME, geoid: f.attributes.GEOID, kind, rings, bbox: [s, w, n, ea] }
+  }
+  const remember = async (b: CityBoundary) => {
     const key = `cityb:${b.geoid}`
     await cachePut(key, 'U.S. Census Bureau places (2020)', b, 180 * 864e5)
     await cacheIndexAdd('cityb', key)
     return b
+  }
+  // 1) The incorporated city that contains you.
+  const inCity = await query(4, {})
+  if (inCity[0]) return remember(toBoundary(inCity[0], 'city'))
+  // 2) Named unincorporated community (Census-designated place, e.g. Bloomington).
+  const cdp = await query(5, {})
+  if (cdp[0]) return remember(toBoundary(cdp[0], 'community'))
+  // 3) Unnamed county "islands" (common around Fontana, Rialto, Bloomington): use the
+  //    nearest incorporated city within ~2 miles — that's the city drivers and addresses use.
+  const near = await query(4, { distance: '3200', units: 'esriSRUnit_Meter' })
+  if (near.length) {
+    const dist = (f: (typeof near)[number]) => Math.min(...f.geometry!.rings.flat().map(([x, y]) => (x - lon) ** 2 * Math.cos((lat * Math.PI) / 180) ** 2 + (y - lat) ** 2))
+    const best = near.sort((a, b) => dist(a) - dist(b))[0]
+    return remember({ ...toBoundary(best, 'city'), nearest: true })
   }
   return null
 }
@@ -436,16 +453,16 @@ export async function zipLookup(zip: string) {
   return res
 }
 
-export async function reverse(lat: number, lon: number): Promise<{ label: string | null }> {
+export async function reverse(lat: number, lon: number): Promise<{ label: string | null; city?: string | null }> {
   const slat = snap(lat, 0.01), slon = snap(lon, 0.01)
   const key = `rev:${slat},${slon}`
   const hit = await cacheGet(key)
-  if (hit && hit.expiresAt > Date.now()) return hit.data as { label: string }
+  if (hit && hit.expiresAt > Date.now() && 'city' in (hit.data as object)) return hit.data as { label: string; city: string | null }
   await bumpUsage('nominatim')
   const j = await (await http(`https://nominatim.openstreetmap.org/reverse?lat=${slat}&lon=${slon}&format=jsonv2&zoom=14&addressdetails=1`)).json()
   const a = j.address ?? {}
   const city = a.city || a.town || a.village || a.hamlet || a.county || ''
-  const res = { label: [a.neighbourhood || a.suburb, city, a.state].filter(Boolean).join(', ') || null }
+  const res = { label: [a.neighbourhood || a.suburb, city, a.state].filter(Boolean).join(', ') || null, city: city || null }
   await cachePut(key, 'nominatim', res, 30 * 864e5)
   return res
 }

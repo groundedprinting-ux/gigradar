@@ -220,8 +220,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!loc) return
     setRegion(loc.lat, loc.lon)
-    api.get<{ label: string | null }>(`/api/geocode/reverse?lat=${loc.lat.toFixed(3)}&lon=${loc.lon.toFixed(3)}`)
-      .then((r) => setPlaceLabel(r.label)).catch(() => undefined)
+    api.get<{ label: string | null; city?: string | null }>(`/api/geocode/reverse?lat=${loc.lat.toFixed(3)}&lon=${loc.lon.toFixed(3)}`)
+      .then((r) => setPlaceLabel(r.city ?? r.label)).catch(() => undefined)
   }, [loc?.lat.toFixed(2), loc?.lon.toFixed(2)]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---------------------------------------------------------------- prefs
@@ -244,7 +244,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [city, setCity] = useState<CityBoundary | null>(null)
   useEffect(() => {
     if (!loc) return
-    if (city && inBoundary(city, loc.lat, loc.lon)) return
+    if (city && (inBoundary(city, loc.lat, loc.lon) || (city.nearest && loc.lat >= city.bbox[0] - 0.02 && loc.lat <= city.bbox[2] + 0.02 && loc.lon >= city.bbox[1] - 0.02 && loc.lon <= city.bbox[3] + 0.02))) return
     let gone = false
     api.get<CityBoundary | null>(`/api/city?lat=${loc.lat.toFixed(5)}&lon=${loc.lon.toFixed(5)}`)
       .then((b) => { if (!gone) setCity(b) }).catch(() => { if (!gone) setCity(null) })
