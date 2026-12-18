@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-17T16:34:40.720Z",
+  "generated_at": "2026-12-18T16:15:18.063Z",
   "source": "OpenStreetMap contributors (ODbL) via Overpass API",
   "regions": [
     {
@@ -12,8 +12,8 @@
         -116.9074
       ],
       "wide": true,
-      "count": 7572,
-      "from": "maps.mail.ru"
+      "count": 7574,
+      "from": "overpass-api.de"
     },
     {
       "name": "ie-core",
