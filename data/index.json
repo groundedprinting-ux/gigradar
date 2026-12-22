@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-21T19:49:59.163Z",
+  "generated_at": "2026-12-22T17:33:39.049Z",
   "source": "OpenStreetMap contributors (ODbL) via Overpass API",
   "regions": [
     {
@@ -12,7 +12,7 @@
         -116.9074
       ],
       "wide": true,
-      "count": 7576,
+      "count": 7582,
       "from": "maps.mail.ru"
     },
     {
@@ -25,8 +25,8 @@
         -117.17
       ],
       "wide": false,
-      "count": 8958,
-      "from": "overpass.private.coffee"
+      "count": 9111,
+      "from": "maps.mail.ru"
     }
   ]
 }
